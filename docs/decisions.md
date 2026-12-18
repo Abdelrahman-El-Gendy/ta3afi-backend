@@ -30,7 +30,7 @@ The API is stateless: no session, no cookies, the bearer token travels in the `A
 Allowed by the rules and needs no extra dependency (Argon2 in Spring Security requires BouncyCastle).
 
 ## ADR-010: Redis fixed-window counters for rate limiting
-Simple, atomic (`INCR` + `EXPIRE`), keys `rl:{endpoint}:{ip|account}` as in the database design. Upgrade to a sliding window only if needed.
+Simple; increment and expiry run in one Lua script, so a crash can never leave a counter without a TTL, and a key that lost its TTL is repaired on the next hit (phase 01 review). Keys `rl:{endpoint}:{ip|account}` as in the database design. Upgrade to a sliding window only if needed.
 
 ## ADR-011: Locale from `Accept-Language`, Arabic default
 `AcceptHeaderLocaleResolver` with `ar` and `en`; message bundles are UTF-8 (`messages.properties` is English, `messages_ar.properties` Arabic).
@@ -43,3 +43,23 @@ Simple, atomic (`INCR` + `EXPIRE`), keys `rl:{endpoint}:{ip|account}` as in the 
 
 ## ADR-014: Notification providers behind interfaces
 `EmailSender` (SMTP, MailHog locally) and `PushSender` (logging fake until FCM) so providers can be swapped.
+
+## Phase 01 review follow-ups
+
+## ADR-024: `application-local.yml` holds no connection defaults
+Even local URLs, users and passwords come from environment variables (`.env`), so there is one way to configure every profile and no credential ever lives in a committed file. Source `.env` before `./gradlew bootRun` (see README).
+
+## ADR-025: Audit advice runs inside the business transaction
+`TransactionOrderConfig` gives the transaction advice a higher priority than `AuditAspect` (`LOWEST_PRECEDENCE`), so the audit row commits or rolls back with the change. A test proves it fails if the order is reversed.
+
+## ADR-026: Staging does not publish API docs; placeholder secrets stop the app
+Swagger/api-docs are off on `staging` and `prod`, on only for `local`. `StartupGuard` refuses to start outside `local` if `JWT_SECRET` still contains `change-me` (the example values).
+
+## ADR-027: Built-in MVC errors use the same problem builder
+`GlobalExceptionHandler.handleExceptionInternal` routes 404, 405, 406, 415 and unreadable bodies through `ProblemFactory`, so every error has `code`, `timestamp` and an Arabic or English text.
+
+## Open items from the Phase 01 review (not code)
+- CI has never run: the repo has no remote yet. The workflow now triggers on every push and has `permissions: contents: read`; actions are still pinned to major tags, not commit SHAs.
+- Staging and production deploy steps are placeholders until a host is chosen; the production approval gate is a GitHub environment setting.
+- Add an `aud` claim and validator to access tokens (low).
+- After seeding the first manager, remove `SEED_MANAGER_PASSWORD` from `.env` and set `SEED_ENABLED=false`.

@@ -34,7 +34,9 @@ class FoundationIntegrationTest : IntegrationTestBase() {
     @Test
     fun `all five migrations apply and Hibernate validates the Branch entity`() {
         val applied = jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Long::class.java)
-        assertEquals(5L, applied)
+        assertTrue(applied!! >= 5L, "V1..V5 must all be applied")
+        val versions = jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success", String::class.java)
+        assertTrue(versions.containsAll(listOf("1", "2", "3", "4", "5")))
         val branch = branches.save(Branch(name = "Test Branch"))
         assertTrue(branch.createdAt != null && branch.updatedAt != null)
         assertEquals("EGP", branches.findById(branch.id!!).get().currency)

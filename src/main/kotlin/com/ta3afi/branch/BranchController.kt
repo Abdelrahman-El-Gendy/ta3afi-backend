@@ -5,6 +5,7 @@ import com.ta3afi.common.security.CurrentUser
 import com.ta3afi.common.web.PageResponse
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
+import org.springdoc.core.annotations.ParameterObject
 import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Sort
 import org.springframework.data.web.PageableDefault
@@ -21,7 +22,7 @@ class BranchController(private val service: BranchService) {
     @GetMapping
     @PreAuthorize("hasRole('MANAGER')")
     @Operation(summary = "List branches (paginated: ?page=0&size=20&sort=name,asc)")
-    fun list(@PageableDefault(size = 20, sort = ["name"], direction = Sort.Direction.ASC) pageable: Pageable) =
+    fun list(@ParameterObject @PageableDefault(size = 20, sort = ["name"], direction = Sort.Direction.ASC) pageable: Pageable) =
         PageResponse.of(service.list(pageable)) { it.toResponse() }
 
     @GetMapping("/current")

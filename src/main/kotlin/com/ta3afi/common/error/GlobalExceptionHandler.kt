@@ -62,6 +62,25 @@ class GlobalExceptionHandler(private val problems: ProblemFactory) : ResponseEnt
         return ResponseEntity.badRequest().body(problem)
     }
 
+    /** Every built-in MVC error (404, 405, 406, 415, unreadable body...) leaves through [ProblemFactory] too. */
+    override fun handleExceptionInternal(
+        ex: Exception,
+        body: Any?,
+        headers: HttpHeaders,
+        statusCode: HttpStatusCode,
+        request: WebRequest,
+    ): ResponseEntity<Any>? {
+        val status = HttpStatus.valueOf(statusCode.value())
+        val problem = when (status) {
+            HttpStatus.NOT_FOUND -> problems.create(status, "not-found", "endpoint")
+            HttpStatus.METHOD_NOT_ALLOWED -> problems.create(status, "method-not-allowed")
+            HttpStatus.NOT_ACCEPTABLE -> problems.create(status, "not-acceptable")
+            HttpStatus.UNSUPPORTED_MEDIA_TYPE -> problems.create(status, "unsupported-media-type")
+            else -> if (status.is5xxServerError) problems.create(status, "internal") else problems.create(status, "bad-request")
+        }
+        return ResponseEntity(problem, headers, status)
+    }
+
     @ExceptionHandler(Exception::class)
     fun handleUnexpected(ex: Exception): ResponseEntity<ProblemDetail> {
         log.error("Unhandled exception", ex)

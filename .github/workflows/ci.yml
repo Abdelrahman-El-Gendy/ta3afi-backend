@@ -1,9 +1,11 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
+  push:        # every branch, so a feature branch is checked even before a pull request exists
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   build-test:

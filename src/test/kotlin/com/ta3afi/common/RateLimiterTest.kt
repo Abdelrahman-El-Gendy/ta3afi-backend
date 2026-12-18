@@ -4,35 +4,35 @@ import com.ta3afi.common.error.TooManyRequestsException
 import com.ta3afi.common.ratelimit.RateLimiter
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
+import io.mockk.slot
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.data.redis.core.StringRedisTemplate
-import org.springframework.data.redis.core.ValueOperations
+import org.springframework.data.redis.core.script.RedisScript
 import java.time.Duration
 
 class RateLimiterTest {
-    private val ops = mockk<ValueOperations<String, String>>()
+    private val keys = slot<List<String>>()
+    private val reply = slot<List<Long>>()
+    private var next: List<Long> = listOf(1L, 60_000L)
     private val redis = mockk<StringRedisTemplate> {
-        every { opsForValue() } returns ops
-        every { expire(any(), any<Duration>()) } returns true
+        every { execute(any<RedisScript<List<Long>>>(), capture(keys), *anyVararg()) } answers { next }
     }
     private val limiter = RateLimiter(redis)
 
     @Test
-    fun `first hit sets the window expiry`() {
-        every { ops.increment("rl:login:1.2.3.4") } returns 1L
+    fun `uses one script call and the documented key format`() {
+        next = listOf(1L, 60_000L)
         assertTrue(limiter.tryAcquire("login", "1.2.3.4", 5, Duration.ofMinutes(1)).allowed)
-        verify { redis.expire("rl:login:1.2.3.4", Duration.ofMinutes(1)) }
+        assertEquals(listOf("rl:login:1.2.3.4"), keys.captured)
     }
 
     @Test
-    fun `over the limit is rejected with the remaining ttl`() {
-        every { ops.increment(any()) } returns 6L
-        every { redis.getExpire(any<String>()) } returns 42L
+    fun `over the limit is rejected with the remaining ttl rounded up to seconds`() {
+        next = listOf(6L, 41_500L)
         val d = limiter.tryAcquire("login", "a@b.c", 5, Duration.ofMinutes(1))
         assertFalse(d.allowed)
         assertEquals(42L, d.retryAfterSeconds)
