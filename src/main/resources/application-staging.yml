@@ -1,0 +1,4 @@
+# Staging (free tier). All connection details and secrets come from environment variables.
+logging:
+  level:
+    com.ta3afi: INFO

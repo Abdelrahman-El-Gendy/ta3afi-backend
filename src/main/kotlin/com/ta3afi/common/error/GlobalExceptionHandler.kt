@@ -1,0 +1,71 @@
+package com.ta3afi.common.error
+
+import jakarta.validation.ConstraintViolationException
+import org.slf4j.LoggerFactory
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
+import org.springframework.http.HttpStatusCode
+import org.springframework.http.ProblemDetail
+import org.springframework.http.ResponseEntity
+import org.springframework.security.access.AccessDeniedException
+import org.springframework.security.core.AuthenticationException
+import org.springframework.web.bind.MethodArgumentNotValidException
+import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.context.request.WebRequest
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler
+
+/**
+ * The only @ControllerAdvice in the app. Every error leaves as application/problem+json.
+ * Extends ResponseEntityExceptionHandler so standard MVC errors (404, 405, 415, bad JSON...) are covered too.
+ */
+@RestControllerAdvice
+class GlobalExceptionHandler(private val problems: ProblemFactory) : ResponseEntityExceptionHandler() {
+
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @ExceptionHandler(ApiException::class)
+    fun handleApi(ex: ApiException): ResponseEntity<ProblemDetail> {
+        val problem = problems.create(ex.status, ex.code, *ex.args)
+        val builder = ResponseEntity.status(ex.status)
+        if (ex is TooManyRequestsException) builder.header(HttpHeaders.RETRY_AFTER, ex.retryAfterSeconds.toString())
+        return builder.body(problem)
+    }
+
+    @ExceptionHandler(AccessDeniedException::class)
+    fun handleDenied(ex: AccessDeniedException): ResponseEntity<ProblemDetail> =
+        ResponseEntity.status(HttpStatus.FORBIDDEN).body(problems.create(HttpStatus.FORBIDDEN, "forbidden"))
+
+    @ExceptionHandler(AuthenticationException::class)
+    fun handleUnauthenticated(ex: AuthenticationException): ResponseEntity<ProblemDetail> =
+        ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(problems.create(HttpStatus.UNAUTHORIZED, "unauthorized"))
+
+    @ExceptionHandler(ConstraintViolationException::class)
+    fun handleConstraint(ex: ConstraintViolationException): ResponseEntity<ProblemDetail> {
+        val problem = problems.create(HttpStatus.BAD_REQUEST, "validation")
+        problem.setProperty("errors", ex.constraintViolations.map {
+            mapOf("field" to it.propertyPath.toString(), "message" to it.message)
+        })
+        return ResponseEntity.badRequest().body(problem)
+    }
+
+    override fun handleMethodArgumentNotValid(
+        ex: MethodArgumentNotValidException,
+        headers: HttpHeaders,
+        status: HttpStatusCode,
+        request: WebRequest,
+    ): ResponseEntity<Any>? {
+        val problem = problems.create(HttpStatus.BAD_REQUEST, "validation")
+        problem.setProperty("errors", ex.bindingResult.fieldErrors.map {
+            mapOf("field" to it.field, "message" to (it.defaultMessage ?: "invalid"))
+        })
+        return ResponseEntity.badRequest().body(problem)
+    }
+
+    @ExceptionHandler(Exception::class)
+    fun handleUnexpected(ex: Exception): ResponseEntity<ProblemDetail> {
+        log.error("Unhandled exception", ex)
+        // Never leak internals to the client.
+        return ResponseEntity.internalServerError().body(problems.create(HttpStatus.INTERNAL_SERVER_ERROR, "internal"))
+    }
+}
