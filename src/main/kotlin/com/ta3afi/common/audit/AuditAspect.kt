@@ -1,8 +1,10 @@
 package com.ta3afi.common.audit
 
 import com.ta3afi.common.security.CurrentUser
+import com.ta3afi.common.web.ClientIp
 import org.aspectj.lang.JoinPoint
-import org.aspectj.lang.annotation.AfterReturning
+import org.aspectj.lang.ProceedingJoinPoint
+import org.aspectj.lang.annotation.Around
 import org.aspectj.lang.annotation.Aspect
 import org.aspectj.lang.reflect.MethodSignature
 import org.springframework.core.Ordered
@@ -11,8 +13,7 @@ import org.springframework.context.expression.MethodBasedEvaluationContext
 import org.springframework.core.DefaultParameterNameDiscoverer
 import org.springframework.expression.spel.standard.SpelExpressionParser
 import org.springframework.stereotype.Component
-import org.springframework.web.context.request.RequestContextHolder
-import org.springframework.web.context.request.ServletRequestAttributes
+import tools.jackson.databind.json.JsonMapper
 
 /**
  * Writes an audit_log row after a successful @Audited method. It joins the caller's transaction,
@@ -21,26 +22,30 @@ import org.springframework.web.context.request.ServletRequestAttributes
 @Aspect
 @Component
 @Order(Ordered.LOWEST_PRECEDENCE)
-class AuditAspect(private val writer: AuditLogWriter) {
+class AuditAspect(private val writer: AuditLogWriter, private val json: JsonMapper) {
 
     private val parser = SpelExpressionParser()
     private val names = DefaultParameterNameDiscoverer()
 
-    @AfterReturning(
-        pointcut = "@annotation(audited)",
-        returning = "result",
-    )
-    fun audit(jp: JoinPoint, audited: Audited, result: Any?) {
-        val entityId = audited.entityId.takeIf { it.isNotBlank() }?.let { evaluate(jp, it, result) }
-        val ip = (RequestContextHolder.getRequestAttributes() as? ServletRequestAttributes)?.request?.remoteAddr
-        writer.write(
-            branchId = CurrentUser.branchId(),
-            actorUserId = CurrentUser.id(),
-            action = audited.action,
-            entityType = audited.entityType,
-            entityId = entityId,
-            ip = ip,
-        )
+    @Around("@annotation(audited)")
+    fun audit(pjp: ProceedingJoinPoint, audited: Audited): Any? {
+        val outer = AuditDetails.open()
+        try {
+            val result = pjp.proceed() // an exception skips the audit row, exactly as before
+            val entityId = audited.entityId.takeIf { it.isNotBlank() }?.let { evaluate(pjp, it, result) }
+            writer.write(
+                branchId = CurrentUser.branchId(),
+                actorUserId = CurrentUser.id(),
+                action = audited.action,
+                entityType = audited.entityType,
+                entityId = entityId,
+                detailsJson = json.writeValueAsString(AuditDetails.snapshot()),
+                ip = ClientIp.currentOrNull(),
+            )
+            return result
+        } finally {
+            AuditDetails.close(outer)
+        }
     }
 
     private fun evaluate(jp: JoinPoint, expression: String, result: Any?): String? {

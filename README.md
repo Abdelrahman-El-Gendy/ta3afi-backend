@@ -24,3 +24,15 @@ set -a; source .env; set +a
 
 ## Tests
 `./gradlew test` (needs Docker: Testcontainers starts PostgreSQL 16 and Redis 7).
+
+With Colima (no Docker Desktop), point Testcontainers at its socket first:
+```
+export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+export TESTCONTAINERS_RYUK_DISABLED=true
+```
+
+## Auth in brief (Phase 2)
+Public: `/api/v1/auth/{signup/patient,signup/staff,verify-otp,resend-otp,login,refresh,logout}`.
+Managers: invitations, approvals, user management, permissions under `/api/v1/...` (see Swagger UI).
+Local env needs `HASH_KEY` (32+ chars) next to `JWT_SECRET`.

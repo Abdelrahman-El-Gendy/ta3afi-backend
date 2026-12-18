@@ -55,15 +55,16 @@ class InfrastructureUnitTest {
         assertDoesNotThrow { LoggingPushSender().send(PushMessage("token-value", "title", "body")) }
     }
 
-    private fun props(secret: String) = AppProperties(jwt = AppProperties.Jwt(secret = secret))
+    private fun props(secret: String, hash: String) = AppProperties(jwt = AppProperties.Jwt(secret = secret), hashKey = hash)
 
     @Test
-    fun `startup guard rejects the example placeholder secret outside local`() {
+    fun `startup guard rejects example placeholder secrets outside local`() {
         val real = "x".repeat(40)
         val prod = MockEnvironment().apply { setActiveProfiles("prod") }
-        assertThrows<IllegalStateException> { StartupGuard(props("change-me-to-a-long-random-string-of-32-chars-min"), prod).afterPropertiesSet() }
-        assertDoesNotThrow { StartupGuard(props(real), prod).afterPropertiesSet() }
+        assertThrows<IllegalStateException> { StartupGuard(props("change-me-to-a-long-random-string-of-32-chars-min", real), prod).afterPropertiesSet() }
+        assertThrows<IllegalStateException> { StartupGuard(props(real, "change-me-another-long-random-string-32-chars-min"), prod).afterPropertiesSet() }
+        assertDoesNotThrow { StartupGuard(props(real, real), prod).afterPropertiesSet() }
         val local = MockEnvironment().apply { setActiveProfiles("local") }
-        assertDoesNotThrow { StartupGuard(props("change-me-to-a-long-random-string-of-32-chars-min"), local).afterPropertiesSet() }
+        assertDoesNotThrow { StartupGuard(props("change-me-to-a-long-random-string-of-32-chars-min", real), local).afterPropertiesSet() }
     }
 }
