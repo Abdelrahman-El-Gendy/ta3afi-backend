@@ -50,4 +50,21 @@ class ManagerSeedIntegrationTest : IntegrationTestBase() {
         mvc.get("/api/v1/branches/current") { header(HttpHeaders.AUTHORIZATION, auth) }
             .andExpect { status { isOk() } }
     }
+
+    @Autowired lateinit var seed: ManagerSeed
+    @Autowired lateinit var props: com.ta3afi.common.config.AppProperties
+
+    @Test
+    fun `running the seed again does nothing when a manager exists`() {
+        val before = jdbc.queryForObject("SELECT count(*) FROM users WHERE role = 'MANAGER'", Long::class.java)
+        seed.run(org.springframework.boot.DefaultApplicationArguments())
+        assertEquals(before, jdbc.queryForObject("SELECT count(*) FROM users WHERE role = 'MANAGER'", Long::class.java))
+    }
+
+    @Test
+    fun `a password shorter than 12 characters is refused before anything is written`() {
+        val weak = props.copy(seed = props.seed.copy(managerPassword = "short"))
+        val guarded = ManagerSeed(weak, io.mockk.mockk(), io.mockk.mockk(), io.mockk.mockk(), io.mockk.mockk(), io.mockk.mockk())
+        org.junit.jupiter.api.assertThrows<IllegalArgumentException> { guarded.run(org.springframework.boot.DefaultApplicationArguments()) }
+    }
 }

@@ -5,6 +5,8 @@ import org.aspectj.lang.JoinPoint
 import org.aspectj.lang.annotation.AfterReturning
 import org.aspectj.lang.annotation.Aspect
 import org.aspectj.lang.reflect.MethodSignature
+import org.springframework.core.Ordered
+import org.springframework.core.annotation.Order
 import org.springframework.context.expression.MethodBasedEvaluationContext
 import org.springframework.core.DefaultParameterNameDiscoverer
 import org.springframework.expression.spel.standard.SpelExpressionParser
@@ -18,6 +20,7 @@ import org.springframework.web.context.request.ServletRequestAttributes
  */
 @Aspect
 @Component
+@Order(Ordered.LOWEST_PRECEDENCE)
 class AuditAspect(private val writer: AuditLogWriter) {
 
     private val parser = SpelExpressionParser()
