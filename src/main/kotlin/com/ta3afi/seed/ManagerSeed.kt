@@ -33,7 +33,7 @@ class ManagerSeed(
     override fun run(args: ApplicationArguments) {
         val seed = props.seed
         if (!seed.enabled) return
-        require(seed.managerEmail.isNotBlank() && seed.managerPassword.length >= 12 && seed.branchName.isNotBlank()) {
+        require(seed.managerEmail.isNotBlank() && seed.managerPassword.length >= com.ta3afi.auth.PASSWORD_MIN && seed.branchName.isNotBlank()) {
             "Seeding needs SEED_BRANCH_NAME, SEED_MANAGER_EMAIL and SEED_MANAGER_PASSWORD (min 12 chars)"
         }
         tx.executeWithoutResult {

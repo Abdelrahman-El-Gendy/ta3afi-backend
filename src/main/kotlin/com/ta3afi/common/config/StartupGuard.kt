@@ -14,6 +14,7 @@ class StartupGuard(private val props: AppProperties, private val env: Environmen
     override fun afterPropertiesSet() {
         if (env.acceptsProfiles(Profiles.of("local", "test"))) return
         check(!props.jwt.secret.isPlaceholder()) { "JWT_SECRET is still the example placeholder; set a real secret" }
+        check(!props.hashKey.isPlaceholder()) { "HASH_KEY is still the example placeholder; set a real secret" }
     }
 
     private fun String.isPlaceholder() = contains("change-me", ignoreCase = true)
