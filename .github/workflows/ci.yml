@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build and test (Testcontainers uses the runner's Docker)
+        run: ./gradlew build
+      - name: Build Docker image
+        run: docker build -t ta3afi-api:${{ github.sha }} .
+
+  deploy-staging:
+    needs: build-test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      # Placeholder: the staging host (free tier) is not chosen yet. Replace this step with the real deploy
+      # (for example Fly.io, Render or Railway) and store its token in the `staging` environment secrets.
+      - name: Deploy to staging
+        run: echo "Deploy ta3afi-api:${{ github.sha }} to staging (not configured yet)"
+
+  deploy-production:
+    needs: deploy-staging
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    # Configure required reviewers on the `production` environment in GitHub: that is the manual approval gate.
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to production
+        run: echo "Deploy ta3afi-api:${{ github.sha }} to production (not configured yet)"

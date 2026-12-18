@@ -1,0 +1,9 @@
+# Production. All connection details and secrets come from environment variables.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+logging:
+  level:
+    com.ta3afi: INFO

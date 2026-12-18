@@ -1,0 +1,5 @@
+# Local development: Postgres, Redis and MailHog from docker-compose. Values still come from .env / environment.
+logging:
+  level:
+    com.ta3afi: DEBUG
+    execution-time: DEBUG
