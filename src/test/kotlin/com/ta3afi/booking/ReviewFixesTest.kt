@@ -313,4 +313,90 @@ class ReviewFixesTest : IntegrationTestBase() {
         inbox.notify(user.id!!, branch.id!!, "WAITLIST_EXPIRED", "waitlist-expired")
         assertEquals(1, push.sent.count { it.deviceToken == "tok-notx" })
     }
+
+    @Test
+    fun `lock timeouts and lock failures answer 409 concurrent-update in english and arabic through the real stack`() {
+        val token = api.login(api.user(api.newBranch(), Role.MANAGER).email)
+        for (path in listOf("lock-timeout", "cannot-acquire")) {
+            val en = api.call("GET", "/api/v1/test/fault/$path", null, token, lang = "en")
+            assertEquals(409, en.response.status, path)
+            assertEquals("concurrent-update", api.code(en))
+            assertTrue(en.response.contentType!!.startsWith("application/problem+json"))
+            assertTrue(api.body(en).get("detail").asString().contains("try again"))
+            val ar = api.call("GET", "/api/v1/test/fault/$path", null, token, lang = "ar")
+            assertEquals(409, ar.response.status)
+            assertTrue(api.body(ar).get("detail").asString().contains("حاول مرة أخرى"))
+            assertFalse(en.response.contentAsString.contains("secret_table"))
+        }
+    }
+
+    @Test
+    fun `any other SQL error stays a 500 internal and leaks no SQL`() {
+        val token = api.login(api.user(api.newBranch(), Role.MANAGER).email)
+        val r = api.get("/api/v1/test/fault/other-sql", token)
+        assertEquals(500, r.response.status)
+        assertEquals("internal", api.code(r))
+        assertFalse(r.response.contentAsString.contains("secret"))
+        assertFalse(r.response.contentAsString.contains("SELECT"))
+    }
+
+    @Test
+    fun `a booking stuck behind a held slot lock fails fast with 409 instead of waiting forever`() {
+        val branch = api.newBranch()
+        val slot = fx.slot(fx.doctor(branch), hours++)
+        val token = api.login(api.user(branch, Role.PATIENT).email)
+        val holder = Executors.newSingleThreadExecutor()
+        val locked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val blocker = holder.submit {
+            TransactionTemplate(txManager).execute {
+                fx.jdbc.queryForList("SELECT id FROM slots WHERE id = ? FOR UPDATE", slot)
+                locked.countDown()
+                release.await()
+            }
+        }
+        locked.await()
+        try {
+            val started = System.nanoTime()
+            val r = api.post("/api/v1/appointments", mapOf("slotId" to slot), token)
+            val seconds = (System.nanoTime() - started) / 1_000_000_000.0
+            assertEquals(409, r.response.status)
+            assertEquals("concurrent-update", api.code(r))
+            assertTrue(seconds in 3.0..20.0, "the application's own lock_timeout (5 s) ended the wait, took $seconds s")
+            assertEquals(0, fx.jdbc.queryForObject("SELECT count(*) FROM appointments WHERE slot_id = ?", Int::class.java, slot))
+        } finally {
+            release.countDown()
+            blocker.get()
+            holder.shutdown()
+        }
+    }
+
+    @Test
+    fun `a booking's patient lock does not block notification inserts for that patient`() {
+        val branch = api.newBranch()
+        val patient = api.user(branch, Role.PATIENT)
+        val holder = Executors.newSingleThreadExecutor()
+        val locked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val blocker = holder.submit {
+            TransactionTemplate(txManager).execute {
+                fx.jdbc.queryForList("SELECT 1 FROM users WHERE id = ? FOR NO KEY UPDATE", patient.id)
+                locked.countDown()
+                release.await()
+            }
+        }
+        locked.await()
+        try {
+            // would hit lock_timeout if the patient lock were FOR UPDATE (it conflicts with the key-share lock of the FK insert)
+            TransactionTemplate(txManager).execute {
+                fx.jdbc.execute("SET LOCAL lock_timeout = '1s'")
+                inbox.notify(patient.id!!, branch.id!!, "WAITLIST_EXPIRED", "waitlist-expired")
+            }
+            assertEquals(1, fx.jdbc.queryForObject("SELECT count(*) FROM notifications WHERE user_id = ?", Int::class.java, patient.id))
+        } finally {
+            release.countDown()
+            blocker.get()
+            holder.shutdown()
+        }
+    }
 }
