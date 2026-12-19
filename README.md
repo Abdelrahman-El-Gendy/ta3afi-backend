@@ -36,3 +36,12 @@ export TESTCONTAINERS_RYUK_DISABLED=true
 Public: `/api/v1/auth/{signup/patient,signup/staff,verify-otp,resend-otp,login,refresh,logout}`.
 Managers: invitations, approvals, user management, permissions under `/api/v1/...` (see Swagger UI).
 Local env needs `HASH_KEY` (32+ chars) next to `JWT_SECRET`.
+
+## Booking, scheduling and sessions in brief (Phase 3)
+Local env also needs `ENCRYPTION_KEY` (base64 of 32 bytes: `openssl rand -base64 32`). It encrypts health profiles and clinical notes; back it up, because losing it makes that data unreadable.
+
+- Scheduling: `/doctors/{id}/schedules`, `/doctors/{id}/slots`, `/holidays`, `/slots/{id}/close|reopen`, `/equipment`
+- Booking: `GET /doctors`, `POST /booking/suggestions`, `POST /appointments` (send an `Idempotency-Key` UUID), `/appointments/{id}/confirm|cancel|assignment`, `/waiting-list`, `POST /qr/arrival`
+- Sessions: `POST /appointments/{id}/session`, `/sessions/{id}`, `/plans`, `/plan-steps/{id}/completions`, `/patients/me/health-profile`, `/patients/{id}/metrics|history`, `/referrals`, `/doctors/me/stats`
+- Jobs (ShedLock): appointment reminders every 15 minutes, waiting-list offer expiry every minute, slot generation nightly, adherence reminders daily at 08:00
+All of it is listed with request and response shapes in Swagger UI (`/swagger-ui.html`, local profile).

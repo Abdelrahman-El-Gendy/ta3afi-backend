@@ -55,7 +55,7 @@ class InfrastructureUnitTest {
         assertDoesNotThrow { LoggingPushSender().send(PushMessage("token-value", "title", "body")) }
     }
 
-    private fun props(secret: String, hash: String) = AppProperties(jwt = AppProperties.Jwt(secret = secret), hashKey = hash)
+    private fun props(secret: String, hash: String) = AppProperties(jwt = AppProperties.Jwt(secret = secret), hashKey = hash, encryptionKey = "x")
 
     @Test
     fun `startup guard rejects example placeholder secrets outside local`() {

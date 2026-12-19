@@ -32,6 +32,11 @@ class GlobalExceptionHandler(private val problems: ProblemFactory) : ResponseEnt
         return builder.body(problem)
     }
 
+    /** A deadlock victim or a lock timeout: nothing was changed, the client may simply retry. */
+    @ExceptionHandler(org.springframework.dao.PessimisticLockingFailureException::class)
+    fun handleLockFailure(ex: org.springframework.dao.PessimisticLockingFailureException): ResponseEntity<ProblemDetail> =
+        ResponseEntity.status(HttpStatus.CONFLICT).body(problems.create(HttpStatus.CONFLICT, "concurrent-update"))
+
     @ExceptionHandler(AccessDeniedException::class)
     fun handleDenied(ex: AccessDeniedException): ResponseEntity<ProblemDetail> =
         ResponseEntity.status(HttpStatus.FORBIDDEN).body(problems.create(HttpStatus.FORBIDDEN, "forbidden"))
