@@ -34,7 +34,7 @@ class QrService(
 ) {
     @Transactional
     fun issue(): QrToken {
-        val userId = current.id()
+        val userId = current.user().id!! // a suspended or removed user gets no QR
         val token = hashes.randomToken(32)
         val expires = Instant.now().plus(Duration.ofMinutes(props.auth.qrTtlMinutes))
         jdbc.update("UPDATE user_qr_codes SET revoked_at = now() WHERE user_id = ? AND revoked_at IS NULL", userId)

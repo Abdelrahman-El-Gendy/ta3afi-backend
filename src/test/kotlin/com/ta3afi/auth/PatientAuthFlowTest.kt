@@ -108,29 +108,56 @@ class PatientAuthFlowTest : IntegrationTestBase() {
     }
 
     @Test
-    fun `repeated wrong passwords lock the account, unknown emails look the same as wrong passwords`() {
+    fun `repeated wrong passwords throttle only that address, unknown emails look the same`() {
         val u = api.user(api.newBranch(), com.ta3afi.users.Role.PATIENT)
+        val attacker = "203.0.113.10"
         repeat(5) {
-            val r = api.post("/api/v1/auth/login", mapOf("email" to u.email, "password" to "wrong-password-$it"))
+            val r = api.post("/api/v1/auth/login", mapOf("email" to u.email, "password" to "wrong-password-$it"), ipAddress = attacker)
             assertEquals(401, r.response.status)
         }
-        val locked = api.post("/api/v1/auth/login", mapOf("email" to u.email, "password" to TestApi.PASSWORD))
-        // a locked account looks exactly like a wrong password, even with the right password
-        assertEquals(401, locked.response.status)
-        assertEquals("invalid-credentials", api.code(locked))
+        // the attacker's address is now throttled for this account, even with the right password, and sees only a plain 401
+        val blocked = api.post("/api/v1/auth/login", mapOf("email" to u.email, "password" to TestApi.PASSWORD), ipAddress = attacker)
+        assertEquals(401, blocked.response.status)
+        assertEquals("invalid-credentials", api.code(blocked))
+        // ... but the real user, from another address, logs in normally (no lock-out abuse)
+        assertEquals(200, api.post("/api/v1/auth/login", mapOf("email" to u.email, "password" to TestApi.PASSWORD), ipAddress = "198.51.100.44").response.status)
+        // an unknown email answers exactly like a wrong password
         val ghost = api.post("/api/v1/auth/login", mapOf("email" to "nobody-${UUID.randomUUID()}@example.com", "password" to "whatever-password"))
         assertEquals(401, ghost.response.status)
         assertEquals("invalid-credentials", api.code(ghost))
     }
 
     @Test
-    fun `a locked account is not locked for longer by more attempts`() {
+    fun `a throttled address is not throttled longer by more attempts, and a good login clears the counter`() {
         val u = api.user(api.newBranch(), com.ta3afi.users.Role.PATIENT)
-        repeat(5) { api.post("/api/v1/auth/login", mapOf("email" to u.email, "password" to "wrong-password-$it")) }
-        val until = jdbc.queryForObject("SELECT locked_until FROM users WHERE id = ?", java.time.OffsetDateTime::class.java, u.id)
-        repeat(3) { api.post("/api/v1/auth/login", mapOf("email" to u.email, "password" to "wrong-again-$it")) }
-        assertEquals(until, jdbc.queryForObject("SELECT locked_until FROM users WHERE id = ?", java.time.OffsetDateTime::class.java, u.id))
-        assertEquals(0, jdbc.queryForObject("SELECT failed_login_count FROM users WHERE id = ?", Int::class.java, u.id))
+        val ip = "203.0.113.20"
+        repeat(3) { api.post("/api/v1/auth/login", mapOf("email" to u.email, "password" to "wrong-password-$it"), ipAddress = ip) }
+        assertEquals(200, api.post("/api/v1/auth/login", mapOf("email" to u.email, "password" to TestApi.PASSWORD), ipAddress = ip).response.status)
+        // the success reset the counter: five more failures are allowed again before the throttle starts
+        repeat(5) { assertEquals(401, api.post("/api/v1/auth/login", mapOf("email" to u.email, "password" to "wrong-again-$it"), ipAddress = ip).response.status) }
+        assertEquals(401, api.post("/api/v1/auth/login", mapOf("email" to u.email, "password" to TestApi.PASSWORD), ipAddress = ip).response.status)
+        // other addresses are never affected
+        assertEquals(200, api.post("/api/v1/auth/login", mapOf("email" to u.email, "password" to TestApi.PASSWORD), ipAddress = "198.51.100.77").response.status)
+    }
+
+    @Test
+    fun `a malformed remote address never causes a 500`() {
+        val u = api.user(api.newBranch(), com.ta3afi.users.Role.PATIENT)
+        for (bad in listOf("abc", "1.2.3", "999.1.1.1", "::zz", "1.2.3.4.5")) {
+            val r = api.post("/api/v1/auth/login", mapOf("email" to u.email, "password" to TestApi.PASSWORD), ipAddress = bad)
+            assertEquals(200, r.response.status, bad)
+        }
+        assertEquals(0L, jdbc.queryForObject("SELECT count(*) FROM refresh_tokens WHERE user_id = ? AND ip_address IS NOT NULL", Long::class.java, u.id))
+        // IPv6 works and is stored
+        assertEquals(200, api.post("/api/v1/auth/login", mapOf("email" to u.email, "password" to TestApi.PASSWORD), ipAddress = "2001:db8::7").response.status)
+        assertEquals(1L, jdbc.queryForObject("SELECT count(*) FROM refresh_tokens WHERE user_id = ? AND host(ip_address) = '2001:db8::7'", Long::class.java, u.id))
+    }
+
+    @Test
+    fun `signup passwords need 12 characters`() {
+        val body = { pw: String -> signupBody("pw-${UUID.randomUUID()}@example.com") + mapOf("password" to pw) }
+        assertEquals(400, api.post("/api/v1/auth/signup/patient", body("elevenchars")).response.status)
+        assertEquals(201, api.post("/api/v1/auth/signup/patient", body("twelve-chars")).response.status)
     }
 
     @Test

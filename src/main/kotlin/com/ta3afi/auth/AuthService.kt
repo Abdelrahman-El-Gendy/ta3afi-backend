@@ -175,33 +175,39 @@ class AuthService(
 
     // ----------------------------------------------------------------- login
 
+    /**
+     * Failed logins are throttled per (account, client IP), not per account alone: an attacker who knows an email
+     * can only block their own address, never the real user (ADR-029). A throttled attempt answers 401
+     * `invalid-credentials`, exactly like a wrong password, and is not counted. A high account-wide failure
+     * ceiling stops a botnet that spreads guesses over many addresses.
+     */
     @Transactional(noRollbackFor = [ApiException::class])
     fun login(r: LoginRequest): TokenResponse {
-        limit("login", r.email, 30, 10, Duration.ofMinutes(15))
-        val user = users.findByEmailIgnoreCaseAndDeletedAtIsNull(r.email.trim())
-        val now = Instant.now()
-        if (user == null) {
-            encoder.matches(r.password, dummyHash)
-            throw ApiException(HttpStatus.UNAUTHORIZED, "invalid-credentials")
-        }
-        val passwordOk = encoder.matches(r.password, user.passwordHash)
-        if (user.lockedUntil?.isAfter(now) == true) {
-            // A locked account answers exactly like a wrong password and does not count more failures, so the
-            // lock cannot be used to discover accounts or to keep a victim locked out for longer.
-            throw ApiException(HttpStatus.UNAUTHORIZED, "invalid-credentials")
-        }
-        if (!passwordOk) {
-            user.failedLoginCount += 1
-            if (user.failedLoginCount >= props.auth.maxFailedLogins) {
-                user.lockedUntil = now.plus(Duration.ofMinutes(props.auth.lockMinutes))
-                user.failedLoginCount = 0
+        val email = r.email.trim().lowercase()
+        val ip = ClientIp.current()
+        limiter.check("login", "ip:$ip", 30, Duration.ofMinutes(15))
+        val window = Duration.ofMinutes(props.auth.lockMinutes)
+        val pairKey = "pair:$email|$ip"
+        val accountKey = "account:$email"
+        val throttled = limiter.isOver("login-fail", pairKey, props.auth.maxFailedLogins) ||
+            limiter.isOver("login-fail", accountKey, ACCOUNT_FAILURE_CEILING)
+        val user = users.findByEmailIgnoreCaseAndDeletedAtIsNull(email)
+        // the password is always hashed, so timing shows neither unknown emails nor throttling
+        val passwordOk = encoder.matches(r.password, user?.passwordHash ?: dummyHash)
+        if (user == null || throttled || !passwordOk) {
+            if (!throttled) {
+                limiter.hit("login-fail", pairKey, window)
+                limiter.hit("login-fail", accountKey, window)
             }
             throw ApiException(HttpStatus.UNAUTHORIZED, "invalid-credentials")
         }
         if (user.status != UserStatus.VERIFIED) throw ApiException(HttpStatus.FORBIDDEN, "account-not-active", arrayOf(user.status.name))
-        user.failedLoginCount = 0
-        user.lockedUntil = null
-        user.lastLoginAt = now
+        limiter.reset("login-fail", pairKey)
+        user.lastLoginAt = Instant.now()
         return tokens.issue(user, r.deviceName)
+    }
+
+    private companion object {
+        const val ACCOUNT_FAILURE_CEILING = 200
     }
 }

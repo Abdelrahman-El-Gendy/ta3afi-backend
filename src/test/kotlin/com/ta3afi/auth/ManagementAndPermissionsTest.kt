@@ -208,4 +208,35 @@ class ManagementAndPermissionsTest : IntegrationTestBase() {
         assertEquals(400, api.post("/api/v1/users/managers", body + mapOf("password" to "elevenchars"), manager).response.status)
         assertEquals(201, api.post("/api/v1/users/managers", body + mapOf("password" to "twelve-chars"), manager).response.status)
     }
+
+    @Test
+    fun `suspending or removing a user revokes their push tokens, and a suspended user cannot read grants or create QR tokens`() {
+        val doctor = api.user(branch, Role.DOCTOR)
+        val token = api.login(doctor.email)
+        val fcm = "fcm-${java.util.UUID.randomUUID()}"
+        assertEquals(204, api.post("/api/v1/me/devices", mapOf("fcmToken" to fcm, "platform" to "IOS"), token).response.status)
+        assertEquals(200, api.get("/api/v1/me/permissions", token).response.status)
+        assertEquals(200, api.post("/api/v1/me/qr", token = token).response.status)
+        assertEquals(200, api.post("/api/v1/users/${doctor.id}/suspend", token = manager).response.status)
+        assertEquals(0L, jdbc.queryForObject("SELECT count(*) FROM device_tokens WHERE user_id = ? AND revoked_at IS NULL", Long::class.java, doctor.id))
+        assertEquals(401, api.get("/api/v1/me/permissions", token).response.status)
+        assertEquals(401, api.post("/api/v1/me/qr", token = token).response.status)
+        assertEquals(401, api.post("/api/v1/me/devices", mapOf("fcmToken" to fcm, "platform" to "IOS"), token).response.status)
+
+        val other = api.user(branch, Role.ASSISTANT)
+        val otherToken = api.login(other.email)
+        val fcm2 = "fcm-${java.util.UUID.randomUUID()}"
+        api.post("/api/v1/me/devices", mapOf("fcmToken" to fcm2, "platform" to "ANDROID"), otherToken)
+        assertEquals(204, api.delete("/api/v1/users/${other.id}", manager).response.status)
+        assertEquals(0L, jdbc.queryForObject("SELECT count(*) FROM device_tokens WHERE user_id = ? AND revoked_at IS NULL", Long::class.java, other.id))
+    }
+
+    @Test
+    fun `the permission catalog needs a live manager account`() {
+        val m2 = api.user(branch, Role.MANAGER)
+        val t2 = api.login(m2.email)
+        assertEquals(200, api.get("/api/v1/permissions", t2).response.status)
+        api.post("/api/v1/users/${m2.id}/suspend", token = manager)
+        assertEquals(401, api.get("/api/v1/permissions", t2).response.status)
+    }
 }
