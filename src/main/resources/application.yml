@@ -58,6 +58,7 @@ springdoc:
 
 ta3afi:
   hash-key: ${HASH_KEY}
+  encryption-key: ${ENCRYPTION_KEY}
   jwt:
     secret: ${JWT_SECRET}
     issuer: ${JWT_ISSUER:ta3afi-api}

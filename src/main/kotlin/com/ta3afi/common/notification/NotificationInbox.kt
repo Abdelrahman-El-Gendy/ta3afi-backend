@@ -5,6 +5,8 @@ import org.springframework.context.MessageSource
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Component
 import tools.jackson.databind.json.JsonMapper
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.util.Locale
 import java.util.UUID
 
@@ -46,6 +48,22 @@ class NotificationInbox(
             json.writeValueAsString(params), json.writeValueAsString(data),
         )
         val devices = jdbc.queryForList("SELECT fcm_token, locale FROM device_tokens WHERE user_id = ? AND revoked_at IS NULL", userId)
+        // The inbox row is part of the caller's transaction; the push leaves only once that transaction has committed,
+        // so a rollback never leaves a push for a change that did not happen.
+        afterCommit { pushTo(devices, key, params, data) }
+    }
+
+    private fun afterCommit(action: () -> Unit) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
+                override fun afterCommit() = action()
+            })
+        } else {
+            action()
+        }
+    }
+
+    private fun pushTo(devices: List<Map<String, Any?>>, key: String, params: Map<String, String>, data: Map<String, String>) {
         for (d in devices) {
             val locale = Locale.forLanguageTag(d["locale"] as String)
             val args = params.values.toTypedArray()

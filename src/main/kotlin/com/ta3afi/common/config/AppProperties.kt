@@ -12,7 +12,23 @@ data class AppProperties(
     val auth: Auth = Auth(),
     /** Key for HMAC-hashing OTPs, invitation codes, refresh tokens and QR tokens. Env HASH_KEY, at least 32 chars. */
     val hashKey: String,
+    /** AES-256 key (base64 of 32 bytes) for encrypted columns: health profiles and clinical notes. Env ENCRYPTION_KEY. */
+    val encryptionKey: String,
+    val booking: Booking = Booking(),
 ) {
+    data class Booking(
+        /** Slots are generated this many days ahead (by the nightly job and when a schedule is saved). */
+        val slotHorizonDays: Int = 28,
+        /** How long a waiting patient may accept an offered (cancelled) slot. */
+        val waitlistOfferMinutes: Long = 30,
+        /** Still unanswered after the second reminder and this close to the start: mark UNCONFIRMED. */
+        val unconfirmedLeadHours: Long = 2,
+        /** Minimum time between two reminders of one appointment. */
+        val reminderMinGapMinutes: Long = 60,
+        val suggestionWindowDays: Int = 14,
+        val maxSuggestions: Int = 5,
+    )
+
     data class Auth(
         val otpTtlMinutes: Long = 10,
         val otpMaxAttempts: Int = 5,

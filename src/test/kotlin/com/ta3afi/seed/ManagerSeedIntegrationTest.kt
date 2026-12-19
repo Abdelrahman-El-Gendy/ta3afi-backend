@@ -43,6 +43,7 @@ class ManagerSeedIntegrationTest {
             registry.add("spring.data.redis.password") { IntegrationTestBase.REDIS_PASSWORD }
             registry.add("ta3afi.jwt.secret") { "test-secret-test-secret-test-secret-123456" }
             registry.add("ta3afi.hash-key") { "test-hash-key-test-hash-key-test-hash-1234" }
+            registry.add("ta3afi.encryption-key") { "dGVzdC1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcyEhISE=" }
         }
     }
 
