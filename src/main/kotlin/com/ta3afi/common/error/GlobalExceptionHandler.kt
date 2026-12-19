@@ -37,6 +37,18 @@ class GlobalExceptionHandler(private val problems: ProblemFactory) : ResponseEnt
     fun handleLockFailure(ex: org.springframework.dao.PessimisticLockingFailureException): ResponseEntity<ProblemDetail> =
         ResponseEntity.status(HttpStatus.CONFLICT).body(problems.create(HttpStatus.CONFLICT, "concurrent-update"))
 
+    /**
+     * Spring translates PostgreSQL deadlocks (40P01) but NOT lock timeouts (55P03): those arrive uncategorised.
+     * Both mean "nothing was saved, retry"; any other uncategorised SQL error stays a 500.
+     */
+    @ExceptionHandler(org.springframework.jdbc.UncategorizedSQLException::class)
+    fun handleUncategorizedSql(ex: org.springframework.jdbc.UncategorizedSQLException): ResponseEntity<ProblemDetail> =
+        if (ex.sqlException?.sqlState in RETRYABLE_SQL_STATES) {
+            ResponseEntity.status(HttpStatus.CONFLICT).body(problems.create(HttpStatus.CONFLICT, "concurrent-update"))
+        } else {
+            handleUnexpected(ex)
+        }
+
     @ExceptionHandler(AccessDeniedException::class)
     fun handleDenied(ex: AccessDeniedException): ResponseEntity<ProblemDetail> =
         ResponseEntity.status(HttpStatus.FORBIDDEN).body(problems.create(HttpStatus.FORBIDDEN, "forbidden"))
@@ -91,5 +103,9 @@ class GlobalExceptionHandler(private val problems: ProblemFactory) : ResponseEnt
         log.error("Unhandled exception", ex)
         // Never leak internals to the client.
         return ResponseEntity.internalServerError().body(problems.create(HttpStatus.INTERNAL_SERVER_ERROR, "internal"))
+    }
+
+    private companion object {
+        val RETRYABLE_SQL_STATES = setOf("40P01", "55P03")
     }
 }

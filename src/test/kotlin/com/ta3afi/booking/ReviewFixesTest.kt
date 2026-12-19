@@ -8,6 +8,7 @@ import com.ta3afi.users.Role
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -26,6 +27,7 @@ class ReviewFixesTest : IntegrationTestBase() {
     @Autowired lateinit var inbox: NotificationInbox
     @Autowired lateinit var push: CapturedPush
     @Autowired lateinit var txManager: PlatformTransactionManager
+    @Autowired lateinit var handler: com.ta3afi.common.error.GlobalExceptionHandler
 
     private val api get() = fx.api
     private var hours = 300L
@@ -68,6 +70,7 @@ class ReviewFixesTest : IntegrationTestBase() {
         val first = api.body(api.post("/api/v1/waiting-list", mapOf("doctorId" to doctor.id), w1)).get("id").asString()
         api.post("/api/v1/waiting-list", mapOf("doctorId" to doctor.id), w2)
         api.post("/api/v1/appointments/$id/cancel", null, holder)
+        assertEquals("OFFERED", fx.jdbc.queryForObject("SELECT status FROM waiting_list WHERE id = ?", String::class.java, UUID.fromString(first)), "w1 holds the offer first")
 
         assertEquals(200, api.delete("/api/v1/waiting-list/$first", w1).response.status)
         assertEquals("OFFERED", api.body(api.get("/api/v1/waiting-list", w2)).get("items").get(0).get("status").asString())
@@ -87,6 +90,8 @@ class ReviewFixesTest : IntegrationTestBase() {
         val r = api.post("/api/v1/waiting-list/$entry/accept", null, waiter)
         assertEquals(409, r.response.status)
         assertEquals("offer-expired", api.code(r))
+        // leave no overdue OFFERED row behind: other tests count the expiries of the whole database
+        fx.jdbc.update("UPDATE waiting_list SET status = 'CANCELLED' WHERE id = ?", UUID.fromString(entry))
     }
 
     @Test
@@ -236,5 +241,76 @@ class ReviewFixesTest : IntegrationTestBase() {
             val actual = fx.jdbc.queryForList("SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ?", String::class.java, table).toSet()
             assertTrue(actual.containsAll(columns), "$table is missing ${columns - actual}")
         }
+    }
+
+    @Test
+    fun `a manager sees session metrics for a complaint on another appointment of the same doctor and patient, not for another doctor`() {
+        val branch = api.newBranch()
+        val manager = api.user(branch, Role.MANAGER)
+        val doctor = fx.doctor(branch)
+        val otherDoctor = fx.doctor(branch)
+        val patient = api.user(branch, Role.PATIENT)
+        val appt = fx.book(api.login(patient.email), fx.slot(doctor, hours++))
+        val earlier = fx.book(api.login(patient.email), fx.slot(doctor, hours++ + 48))
+        fx.jdbc.update("UPDATE appointments SET status = 'ARRIVED' WHERE id = ?", appt)
+        val dt = api.login(doctor.email)
+        val session = api.body(api.post("/api/v1/appointments/$appt/session", null, dt)).get("id").asString()
+        api.post("/api/v1/sessions/$session/complete", mapOf("metrics" to listOf(mapOf("type" to "PAIN_LEVEL", "value" to 5))), dt)
+        val mt = api.login(manager.email)
+
+        // a complaint against ANOTHER doctor opens nothing
+        val otherAppt = fx.book(api.login(patient.email), fx.slot(otherDoctor, hours++ + 96))
+        fx.jdbc.update("INSERT INTO complaints (branch_id, appointment_id, patient_id, doctor_id, body) VALUES (?, ?, ?, ?, 'x')", branch.id, otherAppt, patient.id, otherDoctor.id)
+        assertFalse(api.body(api.get("/api/v1/sessions/$session", mt)).get("complaintOnFile").asBoolean())
+        assertNull(api.body(api.get("/api/v1/sessions/$session", mt)).get("metrics"))
+
+        // a complaint on a DIFFERENT appointment of the same doctor and patient opens it
+        fx.jdbc.update("INSERT INTO complaints (branch_id, appointment_id, patient_id, doctor_id, body) VALUES (?, ?, ?, ?, 'x')", branch.id, earlier, patient.id, doctor.id)
+        val view = api.body(api.get("/api/v1/sessions/$session", mt))
+        assertTrue(view.get("complaintOnFile").asBoolean())
+        assertEquals(1, view.get("metrics").size())
+    }
+
+    @Test
+    fun `a real lock timeout is answered as 409 concurrent-update`() {
+        val branch = api.newBranch()
+        val slot = fx.slot(fx.doctor(branch), hours++)
+        val holder = Executors.newSingleThreadExecutor()
+        val locked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val blocker = holder.submit {
+            TransactionTemplate(txManager).execute {
+                fx.jdbc.queryForList("SELECT id FROM slots WHERE id = ? FOR UPDATE", slot)
+                locked.countDown()
+                release.await()
+            }
+        }
+        locked.await()
+        try {
+            // Postgres raises 55P03 on the waiting statement; Spring does not categorise it, so the handler maps it by SQLSTATE
+            val thrown = assertThrows(org.springframework.jdbc.UncategorizedSQLException::class.java) {
+                TransactionTemplate(txManager).execute {
+                    fx.jdbc.execute("SET LOCAL lock_timeout = '300ms'")
+                    fx.jdbc.queryForList("SELECT id FROM slots WHERE id = ? FOR UPDATE", slot)
+                }
+            }
+            // and the real handler turns exactly that exception into the localized 409 problem
+            val response = handler.handleUncategorizedSql(thrown)
+            assertEquals(409, response.statusCode.value())
+            assertEquals("concurrent-update", response.body!!.properties!!["code"])
+        } finally {
+            release.countDown()
+            blocker.get()
+            holder.shutdown()
+        }
+    }
+
+    @Test
+    fun `a push is sent at once when there is no transaction`() {
+        val branch = api.newBranch()
+        val user = api.user(branch, Role.PATIENT)
+        fx.jdbc.update("INSERT INTO device_tokens (user_id, fcm_token, platform, locale) VALUES (?, 'tok-notx', 'ANDROID', 'en')", user.id)
+        inbox.notify(user.id!!, branch.id!!, "WAITLIST_EXPIRED", "waitlist-expired")
+        assertEquals(1, push.sent.count { it.deviceToken == "tok-notx" })
     }
 }
