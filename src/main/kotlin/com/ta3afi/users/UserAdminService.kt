@@ -28,6 +28,7 @@ class UserAdminService(
     private val assistantLinks: DoctorAssistantRepository,
     private val encoder: PasswordEncoder,
     private val jdbc: JdbcTemplate,
+    private val devices: com.ta3afi.devices.DeviceService,
 ) {
     @Transactional(readOnly = true)
     fun list(role: Role?, status: UserStatus?, pageable: Pageable): Page<User> {
@@ -82,6 +83,7 @@ class UserAdminService(
         AuditDetails.put("toStatus", UserStatus.SUSPENDED)
         user.status = UserStatus.SUSPENDED
         tokens.revokeAllFor(userId)
+        devices.revokeAllFor(userId)
         return user
     }
 
@@ -105,6 +107,7 @@ class UserAdminService(
         val now = Instant.now()
         user.deletedAt = now
         tokens.revokeAllFor(userId)
+        devices.revokeAllFor(userId)
         jdbc.update("UPDATE user_qr_codes SET revoked_at = now() WHERE user_id = ? AND revoked_at IS NULL", userId)
         jdbc.update("UPDATE doctor_assistants SET unassigned_at = now() WHERE unassigned_at IS NULL AND (doctor_id = ? OR assistant_id = ?)", userId, userId)
     }

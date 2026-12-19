@@ -27,6 +27,19 @@ class RateLimiter(private val redis: StringRedisTemplate) {
         return Decision(false, ttlSeconds.coerceAtLeast(1))
     }
 
+    /** True when the counter has already reached [limit] (reads only, never counts). */
+    fun isOver(endpoint: String, subject: String, limit: Int): Boolean =
+        (redis.opsForValue().get("rl:$endpoint:$subject")?.toLongOrNull() ?: 0L) >= limit
+
+    /** Counts one event without ever rejecting it (for failures that are throttled elsewhere). */
+    fun hit(endpoint: String, subject: String, window: Duration) {
+        tryAcquire(endpoint, subject, Int.MAX_VALUE, window)
+    }
+
+    fun reset(endpoint: String, subject: String) {
+        redis.delete("rl:$endpoint:$subject")
+    }
+
     /** Throws [TooManyRequestsException] (HTTP 429 + Retry-After) when the limit is exceeded. */
     fun check(endpoint: String, subject: String, limit: Int, window: Duration) {
         val decision = tryAcquire(endpoint, subject, limit, window)

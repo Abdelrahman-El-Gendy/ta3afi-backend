@@ -8,7 +8,6 @@ import com.ta3afi.users.Role
 import com.ta3afi.users.User
 import com.ta3afi.users.UserRepository
 import com.ta3afi.users.UserStatus
-import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -53,11 +52,8 @@ class AssistantLinkService(
         users.lockById(doctor.id!!) // two concurrent links for one doctor wait here, so the check below cannot be raced
         if (links.existsByDoctorIdAndUnassignedAtIsNull(doctor.id!!)) throw ConflictException("doctor-has-assistant")
         if (links.existsByAssistantIdAndUnassignedAtIsNull(assistant.id!!)) throw ConflictException("assistant-already-linked")
-        try {
-            return links.saveAndFlush(DoctorAssistant(doctor.id!!, assistant.id!!, assignedBy, chosenByDoctor))
-        } catch (e: DataIntegrityViolationException) {
-            throw ConflictException("assistant-already-linked")
-        }
+        if (links.insertIfFree(doctor.id!!, assistant.id!!, assignedBy, chosenByDoctor) == 0) throw ConflictException("assistant-already-linked")
+        return links.findByAssistantIdAndUnassignedAtIsNull(assistant.id!!) ?: throw ConflictException("assistant-already-linked")
     }
 
     fun doctorIsFree(doctorId: UUID) = !links.existsByDoctorIdAndUnassignedAtIsNull(doctorId)

@@ -35,4 +35,16 @@ interface DoctorAssistantRepository : JpaRepository<DoctorAssistant, UUID> {
     fun existsByAssistantIdAndUnassignedAtIsNull(assistantId: UUID): Boolean
     fun findByAssistantIdAndUnassignedAtIsNull(assistantId: UUID): DoctorAssistant?
     fun findByDoctorIdAndUnassignedAtIsNull(doctorId: UUID): DoctorAssistant?
+
+    /**
+     * Inserts the link unless a unique index already forbids it; returns 0 then. Unlike a failed `save`, this
+     * does not abort the PostgreSQL transaction, so a lost race never turns the caller's commit into a 500.
+     */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = false)
+    @org.springframework.data.jpa.repository.Query(
+        nativeQuery = true,
+        value = "INSERT INTO doctor_assistants (doctor_id, assistant_id, assigned_by, chosen_by_doctor) " +
+            "VALUES (:doctorId, :assistantId, :assignedBy, :chosen) ON CONFLICT DO NOTHING",
+    )
+    fun insertIfFree(doctorId: UUID, assistantId: UUID, assignedBy: UUID, chosen: Boolean): Int
 }

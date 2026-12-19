@@ -236,4 +236,18 @@ class StaffOnboardingTest : IntegrationTestBase() {
         // the audit row records what happened to the link
         assertEquals("doctor-unavailable", jdbc.queryForObject("SELECT details->>'assistantLink' FROM audit_log WHERE action = 'USER_APPROVED' AND entity_id = ?", String::class.java, assistantB))
     }
+
+    @Test
+    fun `an assistant is still approved when the invited doctor is suspended, and the audit row records the outcome and statuses`() {
+        val (doctor, _) = onboardDoctor()
+        val email = "as-${UUID.randomUUID()}@example.com"
+        val assistant = api.body(api.post("/api/v1/auth/signup/staff", staffBody(api.body(invite(email, "ASSISTANT", doctor)).get("code").asString(), email))).get("userId").asString()
+        assertEquals(200, api.post("/api/v1/users/$doctor/suspend", token = manager).response.status)
+        val approved = api.post("/api/v1/approvals/$assistant/approve", token = manager)
+        assertEquals(200, approved.response.status)
+        assertEquals("invalid-link-target", api.body(approved).get("assistantLink").asString())
+        val details = jdbc.queryForObject("SELECT details::text FROM audit_log WHERE action = 'USER_APPROVED' AND entity_id = ?", String::class.java, assistant)!!
+        assertTrue(details.contains("\"fromStatus\": \"PENDING\"") && details.contains("\"toStatus\": \"APPROVED\"") && details.contains("\"role\": \"ASSISTANT\"") && details.contains("invalid-link-target"), details)
+        assertEquals(0L, jdbc.queryForObject("SELECT count(*) FROM doctor_assistants WHERE assistant_id = ?::uuid", Long::class.java, assistant))
+    }
 }

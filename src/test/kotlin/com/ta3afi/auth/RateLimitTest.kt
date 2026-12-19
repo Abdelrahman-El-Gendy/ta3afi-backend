@@ -52,7 +52,7 @@ class RateLimitTest : IntegrationTestBase() {
     @Test fun `resend otp per IP`() { val ip = freshIp(); assertLimit(20, "resend ip") { api.post("/api/v1/auth/resend-otp", mapOf("email" to email()), ipAddress = ip) } }
     @Test fun `resend otp per account`() { val e = email(); assertLimit(3, "resend account") { api.post("/api/v1/auth/resend-otp", mapOf("email" to e), ipAddress = freshIp()) } }
 
-    @Test fun `login per account`() { val e = email(); assertLimit(10, "login account") { api.post("/api/v1/auth/login", mapOf("email" to e, "password" to "wrong-password"), ipAddress = freshIp()) } }
+    @Test fun `login per IP counts every attempt`() { val ip = freshIp(); assertLimit(30, "login ip") { api.post("/api/v1/auth/login", mapOf("email" to email(), "password" to "wrong-password"), ipAddress = ip) } }
 
     @Test fun `refresh and logout per IP`() {
         val ip = freshIp()

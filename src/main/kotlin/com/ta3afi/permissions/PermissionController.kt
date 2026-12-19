@@ -22,12 +22,12 @@ class PermissionController(private val service: PermissionService, private val c
     @GetMapping("/permissions")
     @PreAuthorize("hasRole('MANAGER')")
     @Operation(summary = "All grantable permissions")
-    fun catalog() = service.catalog()
+    fun catalog() = service.catalog().also { current.user() } // live account check, like every other endpoint
 
     @GetMapping("/me/permissions")
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Extra permissions granted to me (managers hold all)")
-    fun mine() = service.granted(current.id())
+    fun mine() = service.granted(current.user().id!!)
 
     @GetMapping("/users/{userId}/permissions")
     @PreAuthorize("hasRole('MANAGER')")

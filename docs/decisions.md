@@ -50,7 +50,7 @@ Simple; increment and expiry run in one Lua script, so a crash can never leave a
 OTPs, invitation codes, refresh tokens and QR tokens are never stored in plain text. OTPs and invitation codes are short, so a plain hash could be brute-forced offline from a leaked table; the server-side key prevents that.
 
 ## ADR-016: Refresh tokens are opaque, rotated on every use, with family reuse detection
-Each refresh swaps the token; presenting an already-used one revokes the whole family (`family_id`), as the schema intends. Access tokens stay 15 minutes, so a suspended or removed user may keep calling the API for at most that long; their sessions cannot be renewed.
+Each refresh swaps the token; presenting an already-used one revokes the whole family (`family_id`), as the schema intends. Access tokens stay 15 minutes, but every service call and permission check re-reads the account (ADR-030), so a suspended or removed user is refused at once and cannot renew a session.
 
 ## ADR-017: OTP in Redis, 8 characters, 10 minutes, 5 attempts
 Alphanumeric without look-alike characters (no 0/O, 1/I/L). After 5 wrong guesses the code is destroyed and a new one must be requested. OTPs need no cleanup job because Redis expires them.
@@ -102,8 +102,8 @@ Swagger/api-docs are off on `staging` and `prod`, on only for `local`. `StartupG
 ## ADR-028: Patient signup never reveals whether an email exists
 Signup answers 201 with the same body shape whether or not the email is registered (a random id and `PENDING` for an existing account). The real owner gets an "already registered" email instead. Password hashing runs on both paths so timing is the same. Only a lost race on the unique index can still answer 409.
 
-## ADR-029: A locked account answers like a wrong password
-While `locked_until` is in the future, login answers 401 `invalid-credentials` (even for the right password) and counts no further failures, so the lock cannot be used to find accounts or to extend a victim's lockout. The password is still hashed, so timing does not differ. Per-IP and per-account rate limits remain the brute-force defence.
+## ADR-029: Failed logins are throttled per account and IP, never per account alone
+There is no hard account lock any more (the `users.locked_until` and `failed_login_count` columns stay unused). Failures are counted in Redis per (account, client IP): after `maxFailedLogins` (5) in `lockMinutes` (15) from one address, that address gets 401 `invalid-credentials` for the account, even with the right password, and further attempts are not counted. Someone who only knows an email can therefore block only their own address, never the real user. A per-IP limit (30 logins per 15 minutes) and an account-wide ceiling of 200 failures per window (botnet scale) remain. A throttled answer is identical to a wrong password and the password is always hashed, so neither the response nor timing reveals accounts or throttling. Accepted risk: above the ceiling an account is blocked for everyone until the window ends.
 
 ## ADR-030: Live accounts only, checked against the database
 `CurrentUserService.user()` requires a VERIFIED, not removed account, and `Ta3afiPermissionEvaluator` reads role and status from the database (not the token). A suspended or removed manager therefore loses access at once. Role checks that only use the token (`hasRole`) still pass until the token expires, but every service call resolves the live user first and answers 401.
@@ -119,3 +119,6 @@ Too many wrong OTP guesses destroy the code and answer 400 `invalid-otp`, identi
 
 ## ADR-034: Device tokens and specialties endpoints
 `POST/DELETE /api/v1/me/devices` registers and revokes push tokens (token in the body, not the URL). `GET /api/v1/specialties` is public and lists active specialties so doctor signup can send valid ids.
+
+## ADR-035: Unpaginated lookup lists
+`GET /permissions`, `GET /users/{id}/permissions`, `GET /me/permissions` and `GET /specialties` return plain lists: they are small, bounded lookup tables, not growing data. Anything that grows with usage (users, invitations, approvals) is paginated.
