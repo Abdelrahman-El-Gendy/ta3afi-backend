@@ -45,3 +45,7 @@ Local env also needs `ENCRYPTION_KEY` (base64 of 32 bytes: `openssl rand -base64
 - Sessions: `POST /appointments/{id}/session`, `/sessions/{id}`, `/plans`, `/plan-steps/{id}/completions`, `/patients/me/health-profile`, `/patients/{id}/metrics|history`, `/referrals`, `/doctors/me/stats`
 - Jobs (ShedLock): appointment reminders every 15 minutes, waiting-list offer expiry every minute, slot generation nightly, adherence reminders daily at 08:00
 All of it is listed with request and response shapes in Swagger UI (`/swagger-ui.html`, local profile).
+
+### Docker build memory
+
+`docker compose up -d --build` compiles the app inside Docker. The Dockerfile compiles Kotlin in-process with a 1 GB Gradle heap, so it builds in a 1.9 GB Colima VM (verified on a 1.9 GiB Colima VM: `docker compose up -d --build app` finished with `clinic-app` healthy in about 2.5 minutes with cached dependency layers, about 4 minutes from scratch; no ERROR in the log). Give the VM more memory (`colima start --memory 4`) for faster builds.

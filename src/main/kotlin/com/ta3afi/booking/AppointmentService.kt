@@ -144,8 +144,10 @@ class AppointmentService(
         return id
     }
 
+    // NO KEY UPDATE serialises this patient's bookings without conflicting with the key-share locks that foreign-key inserts
+    // (notifications, events, audit) take on the same row.
     private fun lockPatient(patientId: UUID) {
-        jdbc.sql("SELECT 1 FROM users WHERE id = :p FOR UPDATE").param("p", patientId).query(Int::class.javaObjectType).list()
+        jdbc.sql("SELECT 1 FROM users WHERE id = :p FOR NO KEY UPDATE").param("p", patientId).query(Int::class.javaObjectType).list()
     }
 
     private fun existingByKey(patientId: UUID, key: UUID): UUID? =

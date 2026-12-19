@@ -183,8 +183,9 @@ A doctor or assistant granted `APPOINTMENT_ASSIGN` gets branch-wide assign, mana
 ## ADR-051: A doctor can never assign a patient into their own slot
 `APPOINTMENT_ASSIGN` is for moving patients between other doctors' slots. A booked appointment makes a doctor that patient's "treating doctor" (ADR-040), so manager-booking and assignment answer 403 when the caller is a doctor and the slot is theirs.
 
-## ADR-052: Locks are taken patient, then slots in id order; lock failures answer 409
-`book` and `reassign` lock the patient row first, so one patient's simultaneous bookings serialise and the overlap check cannot be raced. A deadlock victim or lock timeout (`PessimisticLockingFailureException`) is mapped to 409 `concurrent-update` (nothing was saved, the client retries) instead of a 500.
+## ADR-052: Patient row lock (NO KEY UPDATE); lock failures answer 409
+`book` and `reassign` lock the patient row with `FOR NO KEY UPDATE`, so one patient's simultaneous bookings serialise and the overlap check cannot be raced. That mode does not conflict with the key-share locks that foreign-key inserts (notifications, events) take on the same row.
+Actual lock orders: `book` = patient, then slots in id order, then equipment in id order. `reassign` = appointment, patient, slots in id order. `cancel` = appointment, then slot. `closeRange` (holidays) = slots, then appointments. Because `cancel` and `closeRange` take appointment and slot in opposite orders, a deadlock between them is possible but rare; PostgreSQL aborts one side and a deadlock (`PessimisticLockingFailureException`, SQLSTATE 40P01) or a lock timeout (SQLSTATE 55P03, which Spring leaves as an `UncategorizedSQLException`, verified by a test) is mapped to 409 `concurrent-update` (nothing was saved, the client retries) instead of a 500.
 
 ## ADR-053: Pushes leave only after commit; write responses never carry clinical notes
 `NotificationInbox` registers the push for `afterCommit`, so a rollback sends nothing. Starting, saving or completing a session returns no notes: they come back only through the logged `GET /sessions/{id}`.
