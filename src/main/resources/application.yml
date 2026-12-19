@@ -7,6 +7,10 @@ spring:
     url: ${DB_URL}
     username: ${DB_USER}
     password: ${DB_PASSWORD}
+    hikari:
+      # A statement waiting for a row lock fails after 5 s (SQLSTATE 55P03, answered as 409 concurrent-update)
+      # instead of holding a request thread forever.
+      connection-init-sql: SET lock_timeout = '5s'
   jpa:
     open-in-view: false
     hibernate:

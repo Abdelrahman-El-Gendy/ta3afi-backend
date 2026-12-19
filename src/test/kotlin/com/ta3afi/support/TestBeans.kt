@@ -45,6 +45,19 @@ class BoomProbeController {
     fun boom(): String = throw IllegalStateException("secret internal detail")
 }
 
+/** Test-only endpoints that fail with database errors, to prove how the error handler answers each one. */
+@RestController
+class FaultProbeController {
+    @GetMapping("/api/v1/test/fault/lock-timeout")
+    fun lockTimeout(): String = throw org.springframework.jdbc.UncategorizedSQLException("task", "SELECT 1", java.sql.SQLException("canceling statement due to lock timeout", "55P03"))
+
+    @GetMapping("/api/v1/test/fault/other-sql")
+    fun otherSql(): String = throw org.springframework.jdbc.UncategorizedSQLException("task", "SELECT secret_column FROM secret_table", java.sql.SQLException("secret_table exploded", "XX000"))
+
+    @GetMapping("/api/v1/test/fault/cannot-acquire")
+    fun cannotAcquire(): String = throw org.springframework.dao.CannotAcquireLockException("could not obtain lock on secret_table")
+}
+
 /** Audited and transactional; it marks its own transaction rollback-only, so a correctly ordered audit row must vanish. */
 @org.springframework.stereotype.Service
 class AuditedTxProbe {
@@ -59,6 +72,9 @@ class AuditedTxProbe {
 class TestBeans {
     @Bean
     fun boomProbeController() = BoomProbeController()
+
+    @Bean
+    fun faultProbeController() = FaultProbeController()
 
     @Bean
     fun auditedTxProbe() = AuditedTxProbe()
