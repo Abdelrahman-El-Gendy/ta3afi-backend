@@ -1,0 +1,10 @@
+# Staging (free tier). All connection details and secrets come from environment variables.
+# Swagger is for local development; staging, like prod, does not publish the API docs.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+logging:
+  level:
+    com.ta3afi: INFO
