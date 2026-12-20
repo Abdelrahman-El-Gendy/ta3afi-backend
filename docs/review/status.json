@@ -1,6 +1,6 @@
 {
-  "phase": "02",
-  "phase_file": "docs/requirements/02-phase-auth-invitations-approvals.md",
+  "phase": "03",
+  "phase_file": "docs/requirements/03-phase-booking-scheduling-sessions.md",
   "state": "done",
   "reviewed": true
 }

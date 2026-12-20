@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Small helper around MockMvc. Every call comes from its own fake client IP so per-IP rate limits never mix tests up. */
 @Component
 class TestApi(
-    private val mvc: MockMvc,
+    val mvc: MockMvc,
     private val json: JsonMapper,
     private val users: UserRepository,
     private val branches: BranchRepository,

@@ -122,3 +122,76 @@ Too many wrong OTP guesses destroy the code and answer 400 `invalid-otp`, identi
 
 ## ADR-035: Unpaginated lookup lists
 `GET /permissions`, `GET /users/{id}/permissions`, `GET /me/permissions` and `GET /specialties` return plain lists: they are small, bounded lookup tables, not growing data. Anything that grows with usage (users, invitations, approvals) is paginated.
+
+## Phase 3
+
+## ADR-036: Double booking is stopped twice: a slot row lock and the partial unique index
+Booking runs in one transaction that locks the slot row (`SELECT ... FOR UPDATE`), checks it is OPEN, inserts the appointment and sets the slot BOOKED; `uq_appointments_live_slot` is the backstop if the code were ever wrong. Concurrency tests prove one winner out of eight racers, and that the index alone refuses a second live row. Equipment rows are locked in id order for the same reason (the last device cannot be reserved twice).
+
+## ADR-037: JDBC (`JdbcClient`) for booking and sessions, JPA stays for users and auth
+These features are lock-, range- and `RETURNING`-heavy (row locks, `tstzrange` overlap, `ON CONFLICT`, exclusion constraints), which SQL states exactly; the schema is still the source of truth and entities are not needed for it. Every list is paginated through one helper with a server-fixed sort order (no client-controlled `ORDER BY`).
+
+## ADR-038: Medical columns use AES-256-GCM with the row and column as authenticated data
+`FieldCipher` encrypts health profiles and clinical notes (`*_enc`) with a random IV per value; the additional authenticated data binds a value to its row and column, so copied ciphertext does not decrypt. The key is `ENCRYPTION_KEY` (base64, 32 bytes), `encryption_key_version` is written on every row so a key ring can be added later. Losing the key loses the data: back it up like any production secret.
+
+## ADR-039: Sensitive reads are logged by an AOP aspect, `@SensitiveRead`
+Services that return medical data are annotated; `SensitiveReadAspect` writes `sensitive_access_log` after a successful read (core rule 4). A patient reading their own data is not logged (the log answers "which staff member looked"). The annotated methods are `@Transactional` but not read-only, because the log row is written in the same transaction.
+
+## ADR-040: "Treating doctor" means a live or completed appointment with the patient
+Design rule 9 is implemented by `TreatingDoctors` (cancelled, no-show and reassign-needed appointments do not count). Clinical notes are stricter still: only the doctor who wrote a session can read it, and history across doctors shows each doctor only their own notes.
+
+## ADR-041: Visibility rules per role
+Patient: own bookings (with the condition text they wrote), plans, metrics. Doctor: own appointments, the condition text only on the single read (logged), plans and notes of patients they treat. Manager: appointment summaries and payment status, session `manager_summary`, plan header plus adherence; session metrics and the full plan only when a complaint of that patient against that doctor exists (one scope for sessions and plans since the Phase 3 review). Assistant: the linked doctor's schedule only (who, when, devices); never medical content, and denied on every clinical endpoint.
+
+**Needs product sign-off:** the phase file says "manager sees full details only when a complaint exists" while design rule 9 says clinical notes are for the treating doctor only. Implemented as: a complaint opens plan steps, instructions and session metrics to the manager, never the raw clinical notes.
+
+## ADR-042: Slots are generated from schedules in the branch's timezone and are never deleted
+Times are stored in UTC; the weekly pattern (`10:00`) is interpreted in `branches.timezone` (Africa/Cairo, DST-safe). A nightly job and every schedule save generate 28 days ahead with `INSERT ... ON CONFLICT DO NOTHING` (also covers the exclusion constraint), skipping holidays and approved leave. Removing a schedule closes its future OPEN slots (`SCHEDULE_CHANGE`); adding one reopens them. Booked slots are never touched automatically.
+
+## ADR-043: A holiday closes the day immediately; booked appointments need a manager
+OPEN slots close (`HOLIDAY`); a BOOKED slot closes too and its appointment moves to `REASSIGN_NEEDED` (design rule 6) with a notification to the patient. Arrived, in-progress or completed appointments are left alone. `SlotService.closeRange` is reusable for approved leave in Phase 4.
+
+## ADR-044: The waiting list holds an offered slot instead of auto-booking
+A cancelled slot is offered to the oldest matching request (doctor, or specialty plus date window); it stays OPEN but booking refuses it for others until `offer_expires_at` (30 minutes), and patients do not see it in slot lists. Accepting is a normal booking, so every check still applies. Declining or ignoring passes it to the next patient (job every minute under ShedLock). A declined or expired entry is removed, not re-queued.
+
+## ADR-045: Reminder chain is three claimed `UPDATE ... RETURNING` stages
+Reminder at `reminder_lead_hours` (24), second at `second_reminder_lead_hours` (6) with at least 60 minutes between, then UNCONFIRMED within 2 hours of the start, shown to every manager. Lead times come from `branch_settings` when a row exists (Phase 4 creates it), else the defaults. Each stage claims its rows in one statement, so a replica or a repeat run cannot send a reminder twice, on top of ShedLock. Only `BOOKED` appointments are claimed; a patient who confirmed is never touched.
+
+## ADR-046: Doctor suggestions are a rule-based matcher behind `DoctorMatcher`
+English and Arabic keyword lists map to specialties; matching doctors with free slots come first, otherwise doctors are ranked by earliest free slot (`matchedBy` says which). It never books and never stores the condition text. Phase 5 replaces the implementation, not the endpoint.
+
+## ADR-047: QR arrival is open to any assistant of the branch
+`POST /qr/arrival` (manager, assistant, or `PATIENT_CHECKIN`) resolves the token with the Phase 2 service and records `ARRIVED` with server time, idempotently. The assistant sees doctor, time and devices only. Unlike the schedule view (linked doctor only) the scan is not limited to the linked doctor, because the person at the desk checks in everyone.
+
+## ADR-048: Adherence is completed over expected, per step, capped at 100 percent
+`ceil(frequency_per_week * days elapsed / 7)` completions are expected for a frequency step; a dated step expects one once due; unscheduled steps expect nothing. Extra work on one step never hides a missed one. The daily job reminds patient and doctor at most once per 20 hours per plan when a dated step is overdue or adherence is under 50 percent after a week.
+
+## ADR-049: Referral approval can move the appointment in the same transaction
+The manager picks (or confirms) the receiving doctor, who must be an active doctor of the branch with the requested specialty; with `appointmentId` and `slotId` the existing booking moves to that doctor's slot and the referral becomes COMPLETED, otherwise APPROVED. Referral reasons are non-clinical by design because managers read them.
+
+## ADR-050: Equipment and booking actions by manager-like users return the manager view
+A doctor or assistant granted `APPOINTMENT_ASSIGN` gets branch-wide assign, manager-booking and cancel rights and the manager-shaped response (no condition text), not the narrower view of their own role.
+
+## Open items from Phase 3
+- Assistant readiness marking (`appointment_readiness`) and doctor-to-assistant tasks (`assistant_tasks`) are in the schema but not in the phase scope, so no endpoints yet.
+- Prices stay 0 until Phase 4 (payments); `payment_status` is already exposed to patient and manager.
+- Push goes through the logging fake until FCM is added; in-app notifications are real.
+- Slot generation looks at approved leave rows; closing existing slots when leave is approved belongs to Phase 4 (`SlotService.closeRange` is ready for it).
+
+## Phase 3 review follow-ups
+
+## ADR-051: A doctor can never assign a patient into their own slot
+`APPOINTMENT_ASSIGN` is for moving patients between other doctors' slots. A booked appointment makes a doctor that patient's "treating doctor" (ADR-040), so manager-booking and assignment answer 403 when the caller is a doctor and the slot is theirs.
+
+## ADR-052: Patient row lock (NO KEY UPDATE); lock failures answer 409
+`book` and `reassign` lock the patient row with `FOR NO KEY UPDATE`, so one patient's simultaneous bookings serialise and the overlap check cannot be raced. That mode does not conflict with the key-share locks that foreign-key inserts (notifications, events) take on the same row.
+Actual lock orders: `book` = patient, then slots in id order, then equipment in id order. `reassign` = appointment, patient, slots in id order. `cancel` = appointment, then slot. `closeRange` (holidays) = slots, then appointments. Because `cancel` and `reassign` take appointment then slot while `closeRange` takes slot then appointment, a deadlock between a cancel or reassignment and a holiday close-out is possible but rare; PostgreSQL aborts one side and a deadlock (`PessimisticLockingFailureException`, SQLSTATE 40P01) or a lock timeout (SQLSTATE 55P03, which Spring leaves as an `UncategorizedSQLException`, verified by a test) is mapped to 409 `concurrent-update` (nothing was saved, the client retries) instead of a 500. Application connections run `SET lock_timeout = '5s'` (Hikari `connection-init-sql`), so a statement stuck behind a long transaction fails fast with that 409 instead of holding a request thread; an end-to-end test proves it.
+
+## ADR-053: Pushes leave only after commit; write responses never carry clinical notes
+`NotificationInbox` registers the push for `afterCommit`, so a rollback sends nothing. Starting, saving or completing a session returns no notes: they come back only through the logged `GET /sessions/{id}`.
+
+## ADR-054: Leaving the waiting list while holding an offer releases the slot
+Cancelling an OFFERED entry offers the slot to the next waiting patient, as declining does.
+
+## Still waiting for the product owner
+ADR-037 (JDBC instead of JPA entities for booking and sessions; a schema-contract test now checks the columns), ADR-039 (patients' own reads are not logged) and ADR-041 (manager and complaint scope).
