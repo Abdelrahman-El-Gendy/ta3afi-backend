@@ -1,0 +1,23 @@
+name: PR gate
+
+# Scripted merge rules (see .github/scripts/pr-gate.sh). `edited` is included so a retarget (stacked phase PR whose base
+# branch was just merged) is checked again against its new base.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run the merge gate
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: bash .github/scripts/pr-gate.sh
