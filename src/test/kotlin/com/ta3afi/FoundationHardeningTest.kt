@@ -8,6 +8,7 @@ import com.ta3afi.common.config.AppProperties
 import com.ta3afi.common.ratelimit.RateLimiter
 import com.ta3afi.support.AuditedTxProbe
 import com.ta3afi.support.IntegrationTestBase
+import com.ta3afi.support.TestApi
 import com.ta3afi.support.TestTokens
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -33,10 +34,8 @@ import java.util.UUID
 import javax.crypto.spec.SecretKeySpec
 
 /** Phase 01 review follow-ups: error format, OpenAPI, JWT negatives, audit/log tables, rate limiter repair. */
-@org.springframework.context.annotation.Import(com.ta3afi.support.TestBeans::class)
 class FoundationHardeningTest : IntegrationTestBase() {
-    @Autowired lateinit var mvc: org.springframework.test.web.servlet.MockMvc
-    @Autowired lateinit var json: tools.jackson.databind.json.JsonMapper
+    @Autowired lateinit var api: TestApi
     @Autowired lateinit var tokens: TestTokens
     @Autowired lateinit var jdbc: JdbcTemplate
     @Autowired lateinit var redis: StringRedisTemplate
@@ -46,36 +45,35 @@ class FoundationHardeningTest : IntegrationTestBase() {
     @Autowired lateinit var txProbe: AuditedTxProbe
     @Autowired lateinit var branches: BranchRepository
 
-    /** Tiny MockMvc wrapper (the shared test client arrives with Phase 2). */
-    private inner class Api {
-        fun call(method: String, path: String, token: String? = null, lang: String = "en"): org.springframework.test.web.servlet.MvcResult {
-            val req = org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                .request(org.springframework.http.HttpMethod.valueOf(method), path)
-                .header(org.springframework.http.HttpHeaders.ACCEPT_LANGUAGE, lang)
-            if (token != null) req.header(org.springframework.http.HttpHeaders.AUTHORIZATION, "Bearer $token")
-            return mvc.perform(req).andReturn()
-        }
-        fun get(path: String, token: String? = null) = call("GET", path, token)
-        fun body(r: org.springframework.test.web.servlet.MvcResult) = json.readTree(r.response.contentAsString.ifBlank { "{}" })
-        fun code(r: org.springframework.test.web.servlet.MvcResult) = body(r).get("code")?.asString()
-    }
-    private val api = Api()
-
     // ---------------------------------------------------------------- errors
 
     @Test
     fun `built-in MVC errors are localized problem+json with code and timestamp`() {
         val manager = tokens.token("MANAGER")
-        val notFound = api.call("GET", "/api/v1/does-not-exist", manager, "en")
+        val notFound = api.call("GET", "/api/v1/does-not-exist", null, manager, lang = "en")
         assertEquals(404, notFound.response.status)
         assertEquals("not-found", api.code(notFound))
         assertNotNull(api.body(notFound).get("timestamp"))
         assertEquals("Not found", api.body(notFound).get("title").asString())
 
-        val wrongMethod = api.call("DELETE", "/api/v1/branches/current", manager, "ar")
+        val wrongMethod = api.call("DELETE", "/api/v1/branches/current", null, manager, lang = "ar")
         assertEquals(405, wrongMethod.response.status)
         assertEquals("method-not-allowed", api.code(wrongMethod))
         assertEquals("الطريقة غير مسموحة", api.body(wrongMethod).get("title").asString())
+
+        val badJson = api.post("/api/v1/auth/login", "{not json")
+        assertEquals(400, badJson.response.status)
+        assertEquals("bad-request", api.code(badJson))
+        assertTrue(badJson.response.contentType!!.startsWith("application/problem+json"))
+    }
+
+    @Test
+    fun `validation errors list the offending fields`() {
+        val r = api.post("/api/v1/auth/login", mapOf("email" to "not-an-email", "password" to ""))
+        assertEquals(400, r.response.status)
+        assertEquals("validation", api.code(r))
+        val fields = api.body(r).get("errors").values().map { it.get("field").asString() }.toSet()
+        assertTrue(fields.containsAll(setOf("email", "password")))
     }
 
     @Test

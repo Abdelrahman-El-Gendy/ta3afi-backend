@@ -9,7 +9,22 @@ data class AppProperties(
     val cors: Cors = Cors(),
     val seed: Seed = Seed(),
     val mail: Mail = Mail(),
+    val auth: Auth = Auth(),
+    /** Key for HMAC-hashing OTPs, invitation codes, refresh tokens and QR tokens. Env HASH_KEY, at least 32 chars. */
+    val hashKey: String,
 ) {
+    data class Auth(
+        val otpTtlMinutes: Long = 10,
+        val otpMaxAttempts: Int = 5,
+        val invitationTtlDays: Long = 7,
+        val refreshTokenTtlDays: Long = 30,
+        val qrTtlMinutes: Long = 10,
+        val maxFailedLogins: Int = 5,
+        val lockMinutes: Long = 15,
+        /** Base of the link in the approval email; the app opens it and posts the OTP to /auth/verify-otp. */
+        val verifyLinkBase: String = "https://app.ta3afi.local/verify",
+    )
+
     data class Jwt(
         /** HS256 secret, at least 32 bytes. */
         val secret: String,
