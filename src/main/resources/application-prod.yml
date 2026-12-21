@@ -1,0 +1,13 @@
+# Production. All connection details and secrets come from environment variables.
+# Behind the platform proxy: Tomcat resolves the client IP from X-Forwarded-For, trusting only private-range hops
+# (ADR-023), so per-IP rate limits and audit rows see the real client, not the proxy.
+server:
+  forward-headers-strategy: native
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+logging:
+  level:
+    com.ta3afi: INFO
