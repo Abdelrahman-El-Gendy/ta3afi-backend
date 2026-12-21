@@ -1,5 +1,6 @@
 package com.ta3afi.sessions
 
+import com.ta3afi.booking.BranchClock
 import com.ta3afi.support.BookingFixtures
 import com.ta3afi.support.IntegrationTestBase
 import com.ta3afi.users.Role
@@ -7,7 +8,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import java.time.Instant
-import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import com.ta3afi.assistants.AssistantLinkService
 import org.springframework.transaction.support.TransactionTemplate
@@ -19,6 +19,7 @@ import java.util.concurrent.Executors
 /** Phase 1-3 review findings, one failing test each before the fix. */
 class ReviewFindingsTest : IntegrationTestBase() {
     @Autowired lateinit var fx: BookingFixtures
+    @Autowired lateinit var clock: BranchClock
     @Autowired lateinit var links: AssistantLinkService
     @Autowired lateinit var tx: TransactionTemplate
 
@@ -56,7 +57,7 @@ class ReviewFindingsTest : IntegrationTestBase() {
             api.post(
                 "/api/v1/plans",
                 mapOf(
-                    "patientId" to patient.id, "title" to "Rehab", "startDate" to LocalDate.now().minusDays(3).toString(),
+                    "patientId" to patient.id, "title" to "Rehab", "startDate" to clock.today(branch.id!!).minusDays(3).toString(),
                     "steps" to listOf(mapOf("stepType" to "EXERCISE", "title" to "Bridge", "frequencyPerWeek" to 7)),
                 ),
                 api.login(doctor.email),
