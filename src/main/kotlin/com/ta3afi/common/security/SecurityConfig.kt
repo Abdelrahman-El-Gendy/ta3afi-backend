@@ -70,14 +70,13 @@ class SecurityConfig(private val props: AppProperties) {
         return http.build()
     }
 
-    /** `role` claim becomes ROLE_<role>; `permissions` claim entries become authorities as-is. */
+    /** The `role` claim becomes ROLE_<role>. Permissions are never read from the token: they are checked against the database. */
     @Bean
     fun jwtAuthenticationConverter(): Converter<org.springframework.security.oauth2.jwt.Jwt, out AbstractAuthenticationToken> {
         val converter = JwtAuthenticationConverter()
         converter.setJwtGrantedAuthoritiesConverter { jwt ->
             val authorities = mutableListOf<GrantedAuthority>()
             jwt.getClaimAsString(JwtClaims.ROLE)?.let { authorities += SimpleGrantedAuthority("ROLE_$it") }
-            jwt.getClaimAsStringList(JwtClaims.PERMISSIONS)?.forEach { authorities += SimpleGrantedAuthority(it) }
             authorities
         }
         return converter
