@@ -260,12 +260,13 @@ class PlanService(
     fun complete(stepId: UUID, req: CompletionRequest): CompletionResponse {
         val me = current.user()
         val step = jdbc.sql(
-            """SELECT st.id, p.status FROM treatment_plan_steps st JOIN treatment_plans p ON p.id = st.plan_id
+            """SELECT st.id, p.status, p.start_date FROM treatment_plan_steps st JOIN treatment_plans p ON p.id = st.plan_id
                WHERE st.id = :s AND st.deleted_at IS NULL AND p.patient_id = :me AND p.branch_id = :b""",
-        ).param("s", stepId).param("me", me.id).param("b", me.branchId).query { rs, _ -> rs.getString("status") }.optional().orElseThrow { NotFoundException("step") }
-        if (step != "ACTIVE") throw ConflictException("plan-not-active")
+        ).param("s", stepId).param("me", me.id).param("b", me.branchId).query { rs, _ -> rs.getString("status") to rs.getDate("start_date").toLocalDate() }.optional().orElseThrow { NotFoundException("step") }
+        if (step.first != "ACTIVE") throw ConflictException("plan-not-active")
         val at = req.completedAt ?: Instant.now()
         if (at.isAfter(Instant.now().plusSeconds(300))) throw BadRequestException("invalid-completion")
+        if (at.isBefore(step.second.atStartOfDay(clock.zone(me.branchId)).toInstant())) throw BadRequestException("invalid-completion")
         jdbc.sql(
             """INSERT INTO step_completions (step_id, patient_id, completed_at, note, client_uuid) VALUES (:s, :p, :at, :n, :c)
                ON CONFLICT (client_uuid) DO NOTHING""",

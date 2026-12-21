@@ -282,7 +282,7 @@ class MetricsService(private val jdbc: JdbcClient, private val current: CurrentU
             if (!ok) throw NotFoundException("session")
         }
         req.planId?.let {
-            val ok = jdbc.sql("SELECT EXISTS (SELECT 1 FROM treatment_plans WHERE id = :s AND patient_id = :p)").param("s", it).param("p", patientId)
+            val ok = jdbc.sql("SELECT EXISTS (SELECT 1 FROM treatment_plans WHERE id = :s AND patient_id = :p AND doctor_id = :d)").param("s", it).param("p", patientId).param("d", me.id)
                 .query(Boolean::class.javaObjectType).single()
             if (!ok) throw NotFoundException("plan")
         }
