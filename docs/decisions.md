@@ -165,6 +165,7 @@ English and Arabic keyword lists map to specialties; matching doctors with free 
 
 ## ADR-048: Adherence is completed over expected, per step, capped at 100 percent
 `ceil(frequency_per_week * days elapsed / 7)` completions are expected for a frequency step; a dated step expects one once due; unscheduled steps expect nothing. Extra work on one step never hides a missed one. The daily job reminds patient and doctor at most once per 20 hours per plan when a dated step is overdue or adherence is under 50 percent after a week.
+A completion dated before the plan's start date (in the branch timezone) is refused with `invalid-completion`, so backdating cannot inflate adherence.
 
 ## ADR-049: Referral approval can move the appointment in the same transaction
 The manager picks (or confirms) the receiving doctor, who must be an active doctor of the branch with the requested specialty; with `appointmentId` and `slotId` the existing booking moves to that doctor's slot and the referral becomes COMPLETED, otherwise APPROVED. Referral reasons are non-clinical by design because managers read them.

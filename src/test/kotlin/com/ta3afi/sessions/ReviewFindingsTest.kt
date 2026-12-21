@@ -1,6 +1,7 @@
 package com.ta3afi.sessions
 
 import com.ta3afi.booking.BranchClock
+import com.ta3afi.common.error.ConflictException
 import com.ta3afi.support.BookingFixtures
 import com.ta3afi.support.IntegrationTestBase
 import com.ta3afi.users.Role
@@ -99,6 +100,9 @@ class ReviewFindingsTest : IntegrationTestBase() {
         val outcomes = results.map { it.get() }
         pool.shutdown()
         assertEquals(1, outcomes.count { it.isSuccess }, "results: $outcomes")
+        val loser = outcomes.single { it.isFailure }.exceptionOrNull()
+        assertEquals(true, loser is ConflictException, "the loser must be refused with a conflict, got $loser")
+        assertEquals("doctor-has-assistant", (loser as ConflictException).code)
         assertEquals(1, fx.jdbc.queryForObject("SELECT count(*) FROM doctor_assistants WHERE doctor_id = ? AND unassigned_at IS NULL", Int::class.java, doctor.id))
     }
 }
