@@ -68,8 +68,35 @@ class AuditedTxProbe {
     }
 }
 
+/** Stands in for Paymob's order API. Signature checking is the real code. */
+class FakeGateway : com.ta3afi.payments.PaymentGateway {
+    override val name = "PAYMOB"
+    /** Runs with the new order id before the service gets it back: a callback can arrive that early. */
+    @Volatile var beforeReply: ((String) -> Unit)? = null
+
+    override fun createOrder(command: com.ta3afi.payments.OrderCommand): com.ta3afi.payments.GatewayOrder {
+        val order = System.nanoTime().toString()
+        beforeReply?.invoke(order)
+        return com.ta3afi.payments.GatewayOrder(order, "https://checkout.test/${command.paymentId}")
+    }
+}
+
+/** Real time unless a test sets [at]. */
+class MovableTime : com.ta3afi.common.config.ServerTime {
+    @Volatile var at: java.time.Instant? = null
+    override fun now(): java.time.Instant = at ?: java.time.Instant.now()
+}
+
 @TestConfiguration
 class TestBeans {
+    @Bean
+    @Primary
+    fun movableTime() = MovableTime()
+
+    @Bean
+    @Primary
+    fun fakeGateway() = FakeGateway()
+
     @Bean
     fun boomProbeController() = BoomProbeController()
 

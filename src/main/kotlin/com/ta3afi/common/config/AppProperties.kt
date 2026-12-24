@@ -15,7 +15,21 @@ data class AppProperties(
     /** AES-256 key (base64 of 32 bytes) for encrypted columns: health profiles and clinical notes. Env ENCRYPTION_KEY. */
     val encryptionKey: String,
     val booking: Booking = Booking(),
+    val paymob: Paymob = Paymob(),
 ) {
+    /** Online payments stay unavailable until these are set. Keys come from environment variables only. */
+    data class Paymob(
+        val secretKey: String = "",
+        val publicKey: String = "",
+        val hmacSecret: String = "",
+        val integrationIds: List<Int> = emptyList(),
+        val baseUrl: String = "https://accept.paymob.com",
+        val intentionPath: String = "/v1/intention/",
+        val checkoutPath: String = "/unifiedcheckout/",
+        val connectTimeoutMs: Int = 5000,
+        val readTimeoutMs: Int = 10000,
+    )
+
     data class Booking(
         /** Slots are generated this many days ahead (by the nightly job and when a schedule is saved). */
         val slotHorizonDays: Int = 28,

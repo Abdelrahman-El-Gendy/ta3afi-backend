@@ -1,6 +1,6 @@
 {
-  "phase": "03",
-  "phase_file": "docs/requirements/03-phase-booking-scheduling-sessions.md",
+  "phase": "04",
+  "phase_file": "docs/requirements/04-phase-payments-attendance-leave-complaints.md",
   "state": "done",
   "reviewed": true
 }
