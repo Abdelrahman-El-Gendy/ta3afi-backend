@@ -194,5 +194,30 @@ Actual lock orders: `book` = patient, then slots in id order, then equipment in 
 ## ADR-054: Leaving the waiting list while holding an offer releases the slot
 Cancelling an OFFERED entry offers the slot to the next waiting patient, as declining does.
 
+## ADR-055: Online payment status changes only through the HMAC-verified webhook
+The Paymob callback is public; the HMAC-SHA512 over Paymob's 20 ordered fields is its authentication. Unsigned or altered calls get 401 and are not stored. Each event is taken once (unique event id), a SUCCEEDED payment is never downgraded, the signed amount and currency must match, and only signed non-card fields are stored. The gateway order is created outside any database transaction. A retry with a used `Idempotency-Key` answers `payment-already-started` instead of creating a second order. The signature scheme follows Paymob's published integration repository; the checkout URL, the intention host and the shape of a refund callback are not verified against a live account.
+
+## ADR-056: Online refunds are made at the gateway; cash refunds are recorded here
+No outbound refund call is made. A signed callback for a child transaction records the refund. `GET /payments/refunds-due` lists what is owed.
+
+## ADR-057: The server decides what is a deposit; the refund setting governs deposits (needs product sign-off)
+Anything paid before the session starts, full prepayment included, is a DEPOSIT, whatever the client says. Deposits follow `deposit_refund_policy` when the patient cancels. They are always refundable when the center cancels, and when the patient cancels an appointment the center had disrupted at any point (moved to REASSIGN_NEEDED), even if it was given a new slot since. Money paid at or after the session, money that arrives after the cancellation, and any amount above the price are refundable. "Arrives" means when the gateway's confirmation is processed: a payment made just before a cancellation but confirmed after it is refundable, which errs in the patient's favor.
+A new online checkout replaces an unfinished one, so a patient who lost the page can start again; if both are paid, the second one is owed back in full, even when the total is within the price (the patient meant to pay once), and so is a second charge on one order. Money above the price (a price cut, or two charges) notifies the managers and appears in refunds-due, shared out newest payment first so the listed amounts equal what is owed.
+
+## ADR-058: The manager sets each session's price (needs product sign-off)
+The schema has no default price, so a new booking costs 0 and cannot be paid until priced (`price-not-set`).
+
+## ADR-059: Attendance rules
+Shift times come from `staff_profiles`; a working day is a weekday with a `doctor_schedules` row. Coordinates are used once to compute the inside-zone flag and are not stored; they are client-reported, so the geofence deters but cannot prove presence. Geofence reports need consent and are accepted from one hour before to one hour after the shift. Pressing the manual check-in or check-out button is itself the consent to send the location once, at any hour. A check-in after the shift on a working day is refused, so ABSENT stands. Leave approved after a late arrival clears the lateness and waives a still-proposed deduction; a confirmed one stays with the manager. Without a configured zone, no location is required. Doctors see late minutes, never rates or amounts. Overnight shifts are not supported.
+
+## ADR-060: Doctor complaint view carries dates only
+Doctors read `complaints_for_doctor`; times of day are cut to dates so a complaint cannot be matched to a session by the clock. Rating comments are not shown to doctors. The complaint text itself is as the patient wrote it.
+
+## ADR-061: A leave request needs a reason
+The requirement lists dates and a reason.
+
+## ADR-062: Gateway events that cannot be applied are retried on redelivery and reported
+An unknown order, a currency or amount mismatch, or an authorise or capture transaction is stored with its error, logged, and notified to the managers. An unknown order is answered 409 so the gateway may retry, and is applied as soon as that order id is saved. A second charge on an order is booked as its own payment (its `gateway_order_id` is `order#transaction`) and reported; a gateway refund is taken from the newest charge that can cover it, or split newest first. A job also replays unknown orders every five minutes, in case a callback lands just as the order id is saved. Starting an online payment is limited to 10 per patient per 15 minutes. Auth and capture integrations are not supported.
+
 ## Still waiting for the product owner
 ADR-037 (JDBC instead of JPA entities for booking and sessions; a schema-contract test now checks the columns), ADR-039 (patients' own reads are not logged) and ADR-041 (manager and complaint scope).

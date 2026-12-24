@@ -16,6 +16,7 @@ import com.ta3afi.users.Role
 import com.ta3afi.users.User
 import com.ta3afi.users.UserRepository
 import com.ta3afi.users.UserStatus
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.data.domain.Pageable
 import org.springframework.jdbc.core.RowMapper
@@ -25,6 +26,9 @@ import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
+
+/** Published inside the cancelling transaction, so payment and manager follow-ups commit or roll back with it. */
+data class AppointmentCancelled(val appointmentId: UUID, val branchId: UUID, val patientId: UUID, val cancelledBy: UUID, val startsAt: Instant?)
 
 data class BookCommand(
     val patientId: UUID,
@@ -43,7 +47,7 @@ private data class ApptLock(val id: UUID, val patientId: UUID, val doctorId: UUI
 
 private data class AppRow(
     val id: UUID, val branchId: UUID, val patientId: UUID, val doctorId: UUID, val specialtyId: Short?, val status: String, val bookedVia: String,
-    val condition: String?, val price: BigDecimal, val paymentStatus: String, val confirmedAt: Instant?, val arrivedAt: Instant?, val cancelledAt: Instant?,
+    val condition: String?, val price: BigDecimal, val amountPaid: BigDecimal, val paymentStatus: String, val confirmedAt: Instant?, val arrivedAt: Instant?, val cancelledAt: Instant?,
     val createdAt: Instant?, val updatedAt: Instant?, val version: Long, val startsAt: Instant?, val endsAt: Instant?,
     val patientFirst: String, val patientLast: String, val doctorFirst: String, val doctorLast: String,
 )
@@ -63,6 +67,7 @@ class AppointmentService(
     private val notifier: BookingNotifier,
     private val clock: BranchClock,
     private val sensitive: SensitiveAccess,
+    private val publisher: ApplicationEventPublisher,
 ) {
     // ---------------------------------------------------------------- booking
 
@@ -215,7 +220,7 @@ class AppointmentService(
         val me = current.user()
         val a = lockAppointment(id, me, ownOnly = me.role == Role.PATIENT)
         if (a.status !in CHANGEABLE) throw ConflictException("invalid-appointment-state")
-        jdbc.sql("UPDATE appointments SET status = 'CANCELLED', cancelled_at = now(), cancelled_by = :by, cancel_reason = :r, version = version + 1 WHERE id = :id")
+        jdbc.sql("UPDATE appointments SET status = 'CANCELLED', cancelled_at = clock_timestamp(), cancelled_by = :by, cancel_reason = :r, version = version + 1 WHERE id = :id")
             .param("by", me.id).param("r", reason?.trim()?.ifBlank { null }).param("id", id).update()
         events.record(id, "CANCELLED", a.status, "CANCELLED", me.id, mapOf("by" to me.role.name))
         val startsAt = a.slotId?.let { slotStart(it) }
@@ -226,6 +231,7 @@ class AppointmentService(
         }
         if (me.id != a.patientId) notifier.cancelled(a.patientId, a.branchId, id, startsAt)
         notifier.cancelled(a.doctorId, a.branchId, id, startsAt)
+        publisher.publishEvent(AppointmentCancelled(id, a.branchId, a.patientId, me.id!!, startsAt))
         return view(id, me, shape = actorShape(me))
     }
 
@@ -363,6 +369,9 @@ class AppointmentService(
             conditionDescription = r.condition.takeIf { withCondition && (role == Role.PATIENT || role == Role.DOCTOR) },
             price = r.price.takeIf { role == Role.PATIENT || role == Role.MANAGER },
             paymentStatus = r.paymentStatus.takeIf { role == Role.PATIENT || role == Role.MANAGER },
+            amountPaid = r.amountPaid.takeIf { role == Role.PATIENT || role == Role.MANAGER },
+            // The assistant takes cash, so sees what is still owed and nothing else about the money.
+            amountDue = (r.price - r.amountPaid).max(BigDecimal.ZERO).takeIf { role == Role.ASSISTANT && r.status != "CANCELLED" && r.status != "NO_SHOW" && r.price.signum() > 0 },
             confirmedAt = r.confirmedAt, arrivedAt = r.arrivedAt, cancelledAt = r.cancelledAt,
             createdAt = r.createdAt, updatedAt = r.updatedAt, version = r.version,
         )
@@ -372,14 +381,14 @@ class AppointmentService(
         AppRow(
             rs.uuid("id")!!, rs.uuid("branch_id")!!, rs.uuid("patient_id")!!, rs.uuid("doctor_id")!!, rs.shortOrNull("specialty_id"),
             rs.getString("status"), rs.getString("booked_via"), rs.getString("condition_description"), rs.getBigDecimal("price"),
-            rs.getString("payment_status"), rs.instant("confirmed_at"), rs.instant("arrived_at"), rs.instant("cancelled_at"),
+            rs.getBigDecimal("amount_paid"), rs.getString("payment_status"), rs.instant("confirmed_at"), rs.instant("arrived_at"), rs.instant("cancelled_at"),
             rs.instant("created_at"), rs.instant("updated_at"), rs.getLong("version"), rs.instant("starts_at"), rs.instant("ends_at"),
             rs.getString("pf"), rs.getString("pl"), rs.getString("df"), rs.getString("dl"),
         )
     }
 
     private companion object {
-        const val COLS = "a.id, a.branch_id, a.patient_id, a.doctor_id, a.specialty_id, a.status, a.booked_via, a.condition_description, a.price, a.payment_status, " +
+        const val COLS = "a.id, a.branch_id, a.patient_id, a.doctor_id, a.specialty_id, a.status, a.booked_via, a.condition_description, a.price, a.amount_paid, a.payment_status, " +
             "a.confirmed_at, a.arrived_at, a.cancelled_at, a.created_at, a.updated_at, a.version, s.starts_at, s.ends_at, " +
             "p.first_name AS pf, p.last_name AS pl, d.first_name AS df, d.last_name AS dl"
         const val BASE = "appointments a LEFT JOIN slots s ON s.id = a.slot_id JOIN users p ON p.id = a.patient_id JOIN users d ON d.id = a.doctor_id"

@@ -53,6 +53,11 @@ class NotificationInbox(
         afterCommit { pushTo(devices, key, params, data) }
     }
 
+    fun notifyManagers(branchId: UUID, type: String, key: String, params: Map<String, String> = emptyMap(), data: Map<String, String> = emptyMap()) {
+        jdbc.queryForList("SELECT id FROM users WHERE branch_id = ? AND role = 'MANAGER' AND status = 'VERIFIED' AND deleted_at IS NULL", UUID::class.java, branchId)
+            .filterNotNull().forEach { notify(it, branchId, type, key, params, data) }
+    }
+
     private fun afterCommit(action: () -> Unit) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {

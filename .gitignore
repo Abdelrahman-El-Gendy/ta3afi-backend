@@ -5,3 +5,6 @@ build/
 .env
 .DS_Store
 out/
+
+# editor swap files
+*.swp
