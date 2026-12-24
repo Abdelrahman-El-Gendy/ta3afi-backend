@@ -42,6 +42,11 @@ class AttendanceController(private val attendance: AttendanceService, private va
     @Operation(summary = "Withdraw location consent")
     fun revoke() = attendance.revokeConsent()
 
+    @GetMapping("/attendance/zone")
+    @PreAuthorize(DOCTOR)
+    @Operation(summary = "The branch's geofence, for the app to watch (no other settings)")
+    fun zone() = attendance.zone()
+
     @PostMapping("/attendance/check-in")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize(DOCTOR)

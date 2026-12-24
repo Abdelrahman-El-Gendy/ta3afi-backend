@@ -220,4 +220,35 @@ class AttendanceFlowTest : IntegrationTestBase() {
         assertEquals(200, c.api.post("/api/v1/leave-requests/$id/approve", null, c.managerToken).response.status)
         assertEquals("CONFIRMED", c.jdbc.queryForObject("SELECT status FROM lateness_penalties WHERE user_id = ?", String::class.java, c.doctor.id))
     }
+
+    /** Leave approved while the job's transaction was open does not see the job's row, so the next run has to correct it. */
+    @Test
+    fun `the job puts a missed or pending day on leave once the leave is approved`() {
+        for (clockTime in listOf("09:20", "17:30")) {
+            val c = clinic()
+            c.at(clockTime)
+            job.sweep()
+            c.jdbc.update(
+                "INSERT INTO leave_requests (branch_id, requester_id, start_date, end_date, status, decided_by, decided_at) VALUES (?, ?, ?, ?, 'APPROVED', ?, now())",
+                c.branch.id, c.doctor.id, monday, monday, c.manager.id,
+            )
+            job.sweep()
+            assertEquals("ON_LEAVE", c.record("status"), clockTime)
+            assertEquals(true, c.record("leave_request_id") != null, clockTime)
+        }
+    }
+
+    @Test
+    fun `a doctor reads the branch zone and nothing else from the settings`() {
+        val c = clinic()
+        c.api.put("/api/v1/settings", mapOf("geofenceLat" to 30.0, "geofenceLng" to 31.0, "geofenceRadiusM" to 150), c.managerToken)
+        val r = c.api.get("/api/v1/attendance/zone", c.doctorToken)
+        assertEquals(200, r.response.status, r.response.contentAsString)
+        val zone = c.api.body(r)
+        assertEquals(30.0, zone.get("latitude").asDouble())
+        assertEquals(31.0, zone.get("longitude").asDouble())
+        assertEquals(150, zone.get("radiusM").asInt())
+        assertFalse(r.response.contentAsString.contains("rate", ignoreCase = true) || r.response.contentAsString.contains("deposit"))
+        assertEquals(403, c.api.get("/api/v1/settings", c.doctorToken).response.status)
+    }
 }

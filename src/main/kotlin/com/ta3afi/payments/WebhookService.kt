@@ -144,6 +144,10 @@ class WebhookService(
      */
     private fun refund(t: GatewayTransaction, target: Target, bill: Bill, amount: BigDecimal): String? {
         if (!t.success) return null
+        // The same transaction can be reported again with another flag, which makes it a new event but not a new refund.
+        val booked = jdbc.sql("SELECT EXISTS (SELECT 1 FROM payments WHERE gateway = 'PAYMOB' AND gateway_transaction_id = :t)")
+            .param("t", t.transactionId).query(Boolean::class.javaObjectType).single()
+        if (booked) return null
         val held = jdbc.sql(
             """SELECT c.id, c.amount - COALESCE((SELECT SUM(r.amount) FROM payments r WHERE r.refund_of_payment_id = c.id AND r.status = 'SUCCEEDED'), 0) AS held
                FROM payments c WHERE c.gateway = 'PAYMOB' AND c.status = 'SUCCEEDED' AND c.kind <> 'REFUND'

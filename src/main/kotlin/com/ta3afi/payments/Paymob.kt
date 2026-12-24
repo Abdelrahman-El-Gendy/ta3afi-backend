@@ -92,6 +92,7 @@ class PaymobSignature(private val props: AppProperties) {
         val obj = body.get("obj") ?: return null
         if (secret.isBlank() || hmac.isNullOrBlank()) return null
         val values = fields.map { path -> path.split('.').fold<String, JsonNode?>(obj) { node, key -> node?.get(key) } ?: return null }
+        if (values.any { !it.isValueNode }) return null
         val text = values.joinToString("") { if (it.isNull) "" else it.asString() }
         val mac = Mac.getInstance("HmacSHA512").apply { init(SecretKeySpec(secret.toByteArray(), "HmacSHA512")) }
         val expected = mac.doFinal(text.toByteArray()).joinToString("") { "%02x".format(it) }

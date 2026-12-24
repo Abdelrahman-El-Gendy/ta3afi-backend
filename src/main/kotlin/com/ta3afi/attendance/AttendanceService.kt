@@ -46,6 +46,9 @@ data class AttendanceRequest(
     @field:DecimalMin("-180") @field:DecimalMax("180") val longitude: Double? = null,
 )
 
+/** All a doctor's app needs to watch the zone; every value is null or unused until a manager sets one. */
+data class ZoneResponse(val latitude: BigDecimal?, val longitude: BigDecimal?, val radiusM: Int)
+
 data class ConsentRequest(@field:NotBlank @field:Size(max = 40) val policyVersion: String)
 
 data class AttendanceResponse(
@@ -79,6 +82,9 @@ class AttendanceService(
     fun revokeConsent() {
         jdbc.sql("UPDATE location_consents SET revoked_at = now() WHERE user_id = :u AND revoked_at IS NULL").param("u", current.user().id).update()
     }
+
+    @Transactional(readOnly = true)
+    fun zone(): ZoneResponse = settings.mine().let { ZoneResponse(it.geofenceLat, it.geofenceLng, it.geofenceRadiusM) }
 
     // ---------------------------------------------------------------- check in and out
 
@@ -219,7 +225,10 @@ class AttendanceService(
     private fun mark(branch: UUID, shift: Shift, date: LocalDate, status: String, leave: UUID?): Int =
         jdbc.sql(
             """INSERT INTO attendance_records (branch_id, user_id, work_date, shift_start, shift_end, status, leave_request_id)
-               VALUES (:b, :u, :d, :s, :e, :st, :l) ON CONFLICT (user_id, work_date) DO NOTHING""",
+               VALUES (:b, :u, :d, :s, :e, :st, :l)
+               ON CONFLICT (user_id, work_date) DO UPDATE SET status = :st, leave_request_id = :l
+               -- A leave approved while an earlier run was still open did not see that run's row.
+               WHERE :st = 'ON_LEAVE' AND attendance_records.status IN ('PENDING','ABSENT') AND attendance_records.check_in_at IS NULL""",
         ).param("b", branch).param("u", shift.userId).param("d", date).param("s", shift.start).param("e", shift.end).param("st", status).param("l", leave).update()
 
     // ---------------------------------------------------------------- reads

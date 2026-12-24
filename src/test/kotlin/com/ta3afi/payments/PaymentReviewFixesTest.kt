@@ -439,4 +439,27 @@ class PaymentReviewFixesTest : IntegrationTestBase() {
         repeat(10) { c.order(a, 300) }
         assertEquals(429, c.startOnline(a, 300).response.status)
     }
+
+    @Test
+    fun `a signed field that is not a plain value is unauthorized`() {
+        val c = Clinic(fx)
+        @Suppress("UNCHECKED_CAST")
+        val obj = callback("1", 1).getValue("obj") as Map<String, Any?>
+        for (bad in listOf(mapOf("a" to 1), listOf(1))) {
+            val r = c.api.post("/api/v1/payments/webhooks/paymob?hmac=00", mapOf("obj" to obj + ("amount_cents" to bad)))
+            assertEquals(401, r.response.status, r.response.contentAsString)
+        }
+    }
+
+    @Test
+    fun `a refund delivered again with a different flag is booked once`() {
+        val c = Clinic(fx)
+        val a = c.appointment(price = 300)
+        val order = c.order(a, 300)
+        send(c.api, callback(order, 30_000))
+        send(c.api, callback(order, 10_000, txn = 4_000_000_001, child = true))
+        val again = send(c.api, callback(order, 10_000, txn = 4_000_000_001, child = true, voided = true))
+        assertEquals(200, again.response.status, again.response.contentAsString)
+        assertEquals(200, c.amountPaid(a))
+    }
 }

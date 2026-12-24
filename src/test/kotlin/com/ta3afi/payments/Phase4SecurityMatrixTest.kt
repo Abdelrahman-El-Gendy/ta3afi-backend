@@ -40,6 +40,7 @@ class Phase4SecurityMatrixTest : IntegrationTestBase() {
         Endpoint("POST", "/api/v1/attendance/check-in", doctor, zone),
         Endpoint("POST", "/api/v1/attendance/check-out", doctor, zone),
         Endpoint("GET", "/api/v1/attendance/me", doctor),
+        Endpoint("GET", "/api/v1/attendance/zone", doctor),
         Endpoint("GET", "/api/v1/attendance", manager),
         Endpoint("POST", "/api/v1/staff/$id/compensation", manager, mapOf("effectiveFrom" to "2031-01-01")),
         Endpoint("GET", "/api/v1/staff/$id/compensation", manager),
