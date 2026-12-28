@@ -53,6 +53,8 @@ class SecurityConfig(private val props: AppProperties) {
             .authorizeHttpRequests {
                 it.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                     .requestMatchers("/api/v1/auth/**").permitAll()
+                    // Authenticated by the gateway's HMAC signature instead of a token.
+                    .requestMatchers(HttpMethod.POST, "/api/v1/payments/webhooks/paymob").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/v1/specialties").permitAll()
                     .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                     .requestMatchers("/actuator/**").denyAll()
@@ -70,14 +72,13 @@ class SecurityConfig(private val props: AppProperties) {
         return http.build()
     }
 
-    /** `role` claim becomes ROLE_<role>; `permissions` claim entries become authorities as-is. */
+    /** The `role` claim becomes ROLE_<role>. Permissions are never read from the token: they are checked against the database. */
     @Bean
     fun jwtAuthenticationConverter(): Converter<org.springframework.security.oauth2.jwt.Jwt, out AbstractAuthenticationToken> {
         val converter = JwtAuthenticationConverter()
         converter.setJwtGrantedAuthoritiesConverter { jwt ->
             val authorities = mutableListOf<GrantedAuthority>()
             jwt.getClaimAsString(JwtClaims.ROLE)?.let { authorities += SimpleGrantedAuthority("ROLE_$it") }
-            jwt.getClaimAsStringList(JwtClaims.PERMISSIONS)?.forEach { authorities += SimpleGrantedAuthority(it) }
             authorities
         }
         return converter

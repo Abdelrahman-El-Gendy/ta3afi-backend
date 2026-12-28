@@ -18,5 +18,4 @@ object CurrentUser {
 object JwtClaims {
     const val ROLE = "role"
     const val BRANCH_ID = "branch_id"
-    const val PERMISSIONS = "permissions"
 }

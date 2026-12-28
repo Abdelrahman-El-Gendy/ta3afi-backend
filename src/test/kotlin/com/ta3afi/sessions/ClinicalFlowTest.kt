@@ -1,5 +1,6 @@
 package com.ta3afi.sessions
 
+import com.ta3afi.booking.BranchClock
 import com.ta3afi.support.BookingFixtures
 import com.ta3afi.support.IntegrationTestBase
 import com.ta3afi.users.Role
@@ -15,6 +16,7 @@ import java.util.UUID
 
 class ClinicalFlowTest : IntegrationTestBase() {
     @Autowired lateinit var fx: BookingFixtures
+    @Autowired lateinit var clock: BranchClock
     @Autowired lateinit var adherenceJob: AdherenceReminderService
 
     private val api get() = fx.api
@@ -160,10 +162,10 @@ class ClinicalFlowTest : IntegrationTestBase() {
             "/api/v1/plans",
             mapOf(
                 "patientId" to patient.id, "title" to "Back rehab", "patientInstructions" to "Ice after exercise", "plannedSessions" to 6,
-                "startDate" to java.time.LocalDate.now().minusDays(6).toString(),
+                "startDate" to clock.today(branch.id!!).minusDays(6).toString(),
                 "steps" to listOf(
                     mapOf("stepType" to "EXERCISE", "title" to "Bridge", "sets" to 3, "reps" to 10, "frequencyPerWeek" to 7, "mediaUrl" to "https://cdn.example.com/bridge.mp4"),
-                    mapOf("stepType" to "FOLLOW_UP", "title" to "Check-up", "dueDate" to java.time.LocalDate.now().minusDays(1).toString()),
+                    mapOf("stepType" to "FOLLOW_UP", "title" to "Check-up", "dueDate" to clock.today(branch.id!!).minusDays(1).toString()),
                 ),
             ),
             dt,
@@ -220,7 +222,7 @@ class ClinicalFlowTest : IntegrationTestBase() {
         fx.book(api.login(patient.email), fx.slot(doctor, hours++))
         val plan = api.post(
             "/api/v1/plans",
-            mapOf("patientId" to patient.id, "title" to "Plan", "steps" to listOf(mapOf("stepType" to "FOLLOW_UP", "title" to "Late", "dueDate" to java.time.LocalDate.now().minusDays(2).toString()))), dt,
+            mapOf("patientId" to patient.id, "title" to "Plan", "steps" to listOf(mapOf("stepType" to "FOLLOW_UP", "title" to "Late", "dueDate" to clock.today(branch.id!!).minusDays(2).toString()))), dt,
         )
         assertEquals(201, plan.response.status)
         adherenceJob.run()

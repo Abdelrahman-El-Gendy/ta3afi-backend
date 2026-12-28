@@ -160,13 +160,15 @@ class BookingFlowTest : IntegrationTestBase() {
         val branch = api.newBranch()
         val manager = api.user(branch, Role.MANAGER)
         val doctor = fx.doctor(branch)
-        val start = Instant.now().plus(Duration.ofHours(60))
+        // A fixed branch-local hour, so both slots (an hour apart) always fall on the same date.
+        val zone = java.time.ZoneId.of("Africa/Cairo")
+        val day = java.time.LocalDate.now(zone).plusDays(3)
+        val start = day.atTime(10, 0).atZone(zone).toInstant()
         val open = fx.slotAt(doctor, start)
         val booked = fx.slotAt(doctor, start.plusSeconds(3600))
         val patient = api.login(api.user(branch, Role.PATIENT).email)
         val id = fx.book(patient, booked)
         val mt = api.login(manager.email)
-        val day = start.atZone(java.time.ZoneId.of("Africa/Cairo")).toLocalDate()
 
         val created = api.post("/api/v1/holidays", mapOf("date" to day.toString(), "name" to "Test holiday"), mt)
         assertEquals(201, created.response.status)
