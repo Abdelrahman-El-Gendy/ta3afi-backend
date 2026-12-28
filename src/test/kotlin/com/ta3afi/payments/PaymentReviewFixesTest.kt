@@ -462,4 +462,19 @@ class PaymentReviewFixesTest : IntegrationTestBase() {
         assertEquals(200, again.response.status, again.response.contentAsString)
         assertEquals(200, c.amountPaid(a))
     }
+
+    @Test
+    fun `a genuine signature reused with shifted fields pays nothing`() {
+        val c = Clinic(fx)
+        val a = c.appointment(price = 300)
+        val order = c.order(a, 100)
+        val genuine = callback(order, 10_000, txn = 12345)
+        assertEquals(200, send(c.api, genuine).response.status)
+        @Suppress("UNCHECKED_CAST")
+        val obj = genuine.getValue("obj") as Map<String, Any?>
+        val forged = genuine + ("obj" to obj + mapOf("id" to 1234, "integration_id" to 51))
+        val r = c.api.post("/api/v1/payments/webhooks/paymob?hmac=${com.ta3afi.support.PaymobCallbacks.sign(genuine)}", forged)
+        assertEquals(401, r.response.status, r.response.contentAsString)
+        assertEquals(100, c.amountPaid(a))
+    }
 }

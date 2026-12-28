@@ -35,6 +35,7 @@ abstract class IntegrationTestBase {
             registry.add("ta3afi.hash-key") { "test-hash-key-test-hash-key-test-hash-1234" }
             registry.add("ta3afi.encryption-key") { "dGVzdC1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcyEhISE=" }
             registry.add("ta3afi.paymob.hmac-secret") { "test-paymob-hmac" }
+            registry.add("ta3afi.paymob.integration-ids") { "1" }
             registry.add("ta3afi.cors.allowed-origins") { "http://localhost:3000" }
         }
     }

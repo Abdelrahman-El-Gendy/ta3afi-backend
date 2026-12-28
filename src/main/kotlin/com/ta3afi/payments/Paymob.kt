@@ -77,7 +77,10 @@ data class GatewayTransaction(
     val auth: Boolean, val capture: Boolean,
 )
 
-/** HMAC-SHA512 over Paymob's fixed field order, hex encoded, sent as `?hmac=`. */
+/**
+ * HMAC-SHA512 over Paymob's fixed field order, hex encoded, sent as `?hmac=`. The values are joined without
+ * separators, so the signature alone does not fix where one ends: each field we rely on must also have its own shape.
+ */
 @Component
 class PaymobSignature(private val props: AppProperties) {
     private val fields = listOf(
@@ -86,18 +89,33 @@ class PaymobSignature(private val props: AppProperties) {
         "source_data.pan", "source_data.sub_type", "source_data.type", "success",
     )
 
-    /** The signed transaction, or null when the signature is missing, wrong, or no secret is configured. */
+    private val digits = Regex("[0-9]+")
+    private val flag = Regex("true|false")
+    private val shapes = mapOf(
+        "amount_cents" to digits, "id" to digits, "order.id" to digits, "owner" to digits,
+        "created_at" to Regex("""\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})?"""),
+        "currency" to Regex("[A-Z]{3}"),
+        // Ends the transaction id: only a configured id may follow it.
+        "integration_id" to Regex(props.paymob.integrationIds.joinToString("|").ifEmpty { "(?!)" }),
+    ) + listOf(
+        "error_occured", "has_parent_transaction", "is_3d_secure", "is_auth", "is_capture", "is_refunded", "is_standalone_payment",
+        "is_voided", "pending", "success",
+    ).associateWith { flag }
+
+    /** The signed transaction, or null when the signature is missing or wrong, a field is malformed, or nothing is configured. */
     fun verify(body: JsonNode, hmac: String?): GatewayTransaction? {
         val secret = props.paymob.hmacSecret
         val obj = body.get("obj") ?: return null
         if (secret.isBlank() || hmac.isNullOrBlank()) return null
         val values = fields.map { path -> path.split('.').fold<String, JsonNode?>(obj) { node, key -> node?.get(key) } ?: return null }
         if (values.any { !it.isValueNode }) return null
-        val text = values.joinToString("") { if (it.isNull) "" else it.asString() }
+        val texts = values.map { if (it.isNull) "" else it.asString() }
+        if (fields.indices.any { i -> shapes[fields[i]]?.matches(texts[i]) == false }) return null
+        val text = texts.joinToString("")
         val mac = Mac.getInstance("HmacSHA512").apply { init(SecretKeySpec(secret.toByteArray(), "HmacSHA512")) }
         val expected = mac.doFinal(text.toByteArray()).joinToString("") { "%02x".format(it) }
         if (!MessageDigest.isEqual(expected.toByteArray(), hmac.lowercase().toByteArray())) return null
-        fun value(name: String) = values[fields.indexOf(name)].asString()
+        fun value(name: String) = texts[fields.indexOf(name)]
         fun flag(name: String) = value(name) == "true"
         return GatewayTransaction(
             value("id"), value("order.id"), value("amount_cents").toLongOrNull() ?: return null, value("currency"),
