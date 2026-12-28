@@ -43,7 +43,7 @@ data class EquipmentUse(val equipmentId: UUID, val name: String, val quantity: I
  * - patient: own booking, including the condition text they wrote and the price
  * - doctor: patient name; the condition text only on the single-appointment read, which is logged
  * - manager: who, when, payment; never the condition text
- * - assistant: schedule only (who, when, which device); no condition, no money
+ * - assistant: schedule (who, when, which device) and the amount still due; no condition, no other money
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class AppointmentResponse(
@@ -60,6 +60,8 @@ data class AppointmentResponse(
     val conditionDescription: String?,
     val price: BigDecimal?,
     val paymentStatus: String?,
+    val amountPaid: BigDecimal?,
+    val amountDue: BigDecimal?,
     val confirmedAt: Instant?,
     val arrivedAt: Instant?,
     val cancelledAt: Instant?,

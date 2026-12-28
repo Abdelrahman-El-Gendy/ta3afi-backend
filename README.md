@@ -46,6 +46,18 @@ Local env also needs `ENCRYPTION_KEY` (base64 of 32 bytes: `openssl rand -base64
 - Jobs (ShedLock): appointment reminders every 15 minutes, waiting-list offer expiry every minute, slot generation nightly, adherence reminders daily at 08:00
 All of it is listed with request and response shapes in Swagger UI (`/swagger-ui.html`, local profile).
 
+## Payments, attendance, leave and complaints in brief (Phase 4)
+- Payments: `PUT /appointments/{id}/price`, `/appointments/{id}/payments/cash|online`, `/payments`, `/payments/refunds-due`, `/payments/{id}/refund`, gateway callback `POST /payments/webhooks/paymob`
+- Attendance: `/attendance/consent|check-in|check-out|me`, `/attendance`, `/penalties`, `/staff/{userId}/compensation`
+- Leave: `/leave-requests` and `/{id}/approve|decline|cancel`. Appointments to reassign: `GET /appointments?status=REASSIGN_NEEDED`
+- Complaints: `/appointments/{id}/feedback`, `/complaints`
+- Money rules: anything paid before the session is a deposit; `PAYMENT_PROBLEM` and `REFUND_DUE` notifications need a manager to look
+- Manager: `/settings` (PUT replaces all fields), `/dashboard`, `/reports?from=&to=`
+- Job (ShedLock): late attendance every 5 minutes
+
+Online payment needs the `PAYMOB_*` variables (see `.env.example`); set the dashboard's processed callback to `https://<host>/api/v1/payments/webhooks/paymob`.
+It has **not** been run against a Paymob account: check the checkout URL, a real callback (including a refund) in test mode before going live.
+
 ### Docker build memory
 
 `docker compose up -d --build` compiles the app inside Docker. The Dockerfile compiles Kotlin in-process with a 1 GB Gradle heap, so it builds in a 1.9 GB Colima VM (verified on a 1.9 GiB Colima VM: `docker compose up -d --build app` finished with `clinic-app` healthy in about 2.5 minutes with cached dependency layers, about 4 minutes from scratch; no ERROR in the log). Give the VM more memory (`colima start --memory 4`) for faster builds.

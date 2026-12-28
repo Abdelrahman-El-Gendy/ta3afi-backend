@@ -71,6 +71,13 @@ ta3afi:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}
   mail:
     from: ${MAIL_FROM:no-reply@ta3afi.local}
+  paymob:
+    # Online payment stays off (503) until these are set. The HMAC secret verifies the webhook.
+    secret-key: ${PAYMOB_SECRET_KEY:}
+    public-key: ${PAYMOB_PUBLIC_KEY:}
+    hmac-secret: ${PAYMOB_HMAC_SECRET:}
+    integration-ids: ${PAYMOB_INTEGRATION_IDS:}
+    base-url: ${PAYMOB_BASE_URL:https://accept.paymob.com}
   seed:
     enabled: ${SEED_ENABLED:false}
     branch-name: ${SEED_BRANCH_NAME:}

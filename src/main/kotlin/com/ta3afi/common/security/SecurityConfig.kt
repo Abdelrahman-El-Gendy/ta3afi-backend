@@ -53,6 +53,8 @@ class SecurityConfig(private val props: AppProperties) {
             .authorizeHttpRequests {
                 it.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                     .requestMatchers("/api/v1/auth/**").permitAll()
+                    // Authenticated by the gateway's HMAC signature instead of a token.
+                    .requestMatchers(HttpMethod.POST, "/api/v1/payments/webhooks/paymob").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/v1/specialties").permitAll()
                     .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                     .requestMatchers("/actuator/**").denyAll()
