@@ -9,13 +9,14 @@ import org.springframework.stereotype.Component
 import java.time.Duration
 import java.time.Instant
 
-/** A patient cancelling inside the cut-off leaves a slot hard to fill: tell the managers. */
+/** A cancellation inside the cut-off, whoever makes it, leaves a slot hard to fill: tell the managers. */
 @Component
 class CancellationAlerts(private val settings: SettingsService, private val inbox: NotificationInbox, private val clock: BranchClock) {
     @EventListener
     fun onCancelled(event: AppointmentCancelled) {
         val start = event.startsAt ?: return
-        if (event.cancelledBy != event.patientId) return
+        // Its slot was already closed by the centre, or the time has passed: there is nothing left to fill.
+        if (event.previousStatus == "REASSIGN_NEEDED" || !Instant.now().isBefore(start)) return
         val cutoff = Duration.ofHours(settings.of(event.branchId).cancellationCutoffHours.toLong())
         if (Instant.now().isBefore(start.minus(cutoff))) return
         inbox.notifyManagers(

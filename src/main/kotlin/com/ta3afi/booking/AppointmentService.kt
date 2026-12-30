@@ -28,7 +28,7 @@ import java.time.Instant
 import java.util.UUID
 
 /** Published inside the cancelling transaction, so payment and manager follow-ups commit or roll back with it. */
-data class AppointmentCancelled(val appointmentId: UUID, val branchId: UUID, val patientId: UUID, val cancelledBy: UUID, val startsAt: Instant?)
+data class AppointmentCancelled(val appointmentId: UUID, val branchId: UUID, val patientId: UUID, val cancelledBy: UUID, val startsAt: Instant?, val previousStatus: String)
 
 data class BookCommand(
     val patientId: UUID,
@@ -231,7 +231,7 @@ class AppointmentService(
         }
         if (me.id != a.patientId) notifier.cancelled(a.patientId, a.branchId, id, startsAt)
         notifier.cancelled(a.doctorId, a.branchId, id, startsAt)
-        publisher.publishEvent(AppointmentCancelled(id, a.branchId, a.patientId, me.id!!, startsAt))
+        publisher.publishEvent(AppointmentCancelled(id, a.branchId, a.patientId, me.id!!, startsAt, a.status))
         return view(id, me, shape = actorShape(me))
     }
 
