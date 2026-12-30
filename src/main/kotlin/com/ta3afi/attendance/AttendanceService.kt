@@ -217,9 +217,29 @@ class AttendanceService(
                         else -> 0
                     }
                 }
+                changed += clearLateOnLeave(branch, date)
             }
         }
         return changed
+    }
+
+    /**
+     * A check-in that was still open while the leave was approved is left LATE. Same clean-up as the approval: the day
+     * counts as attended, and a deduction the manager has not decided is waived.
+     */
+    private fun clearLateOnLeave(branch: UUID, date: LocalDate): Int {
+        val late = """attendance_records r JOIN leave_requests l ON l.requester_id = r.user_id AND l.status = 'APPROVED'
+            AND r.work_date BETWEEN l.start_date AND l.end_date"""
+        jdbc.sql(
+            """UPDATE lateness_penalties p SET status = 'WAIVED', decided_by = x.decided_by, decided_at = now(), decision_note = 'Approved leave'
+               FROM (SELECT r.id, l.decided_by FROM $late WHERE r.branch_id = :b AND r.work_date = :d AND r.status = 'LATE') x
+               WHERE p.attendance_id = x.id AND p.status = 'PROPOSED'""",
+        ).param("b", branch).param("d", date).update()
+        return jdbc.sql(
+            """UPDATE attendance_records a SET status = 'PRESENT', late_minutes = 0, leave_request_id = x.leave_id
+               FROM (SELECT r.id, l.id AS leave_id FROM $late WHERE r.branch_id = :b AND r.work_date = :d AND r.status = 'LATE') x
+               WHERE a.id = x.id""",
+        ).param("b", branch).param("d", date).update()
     }
 
     private fun mark(branch: UUID, shift: Shift, date: LocalDate, status: String, leave: UUID?): Int =

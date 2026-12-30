@@ -222,6 +222,28 @@ class AttendanceFlowTest : IntegrationTestBase() {
     }
 
     /** Leave approved while the job's transaction was open does not see the job's row, so the next run has to correct it. */
+    /** A check-in still open while the leave is approved: the approval cannot see its row, so the job has to. */
+    @Test
+    fun `the job clears lateness on a day that has approved leave`() {
+        for (decided in listOf("PROPOSED" to "WAIVED", "CONFIRMED" to "CONFIRMED")) {
+            val (before, after) = decided
+            val c = clinic()
+            c.at("10:00")
+            c.checkIn()
+            if (before == "CONFIRMED") c.jdbc.update("UPDATE lateness_penalties SET status = 'CONFIRMED', decided_by = ?, decided_at = now() WHERE user_id = ?", c.manager.id, c.doctor.id)
+            c.jdbc.update(
+                "INSERT INTO leave_requests (branch_id, requester_id, start_date, end_date, status, decided_by, decided_at) VALUES (?, ?, ?, ?, 'APPROVED', ?, now())",
+                c.branch.id, c.doctor.id, monday, monday, c.manager.id,
+            )
+            job.sweep()
+            job.sweep()
+            assertEquals("PRESENT", c.record("status"), before)
+            assertEquals("0", c.record("late_minutes"), before)
+            assertEquals(true, c.record("leave_request_id") != null, before)
+            assertEquals(after, c.jdbc.queryForObject("SELECT status FROM lateness_penalties WHERE user_id = ?", String::class.java, c.doctor.id))
+        }
+    }
+
     @Test
     fun `the job puts a missed or pending day on leave once the leave is approved`() {
         for (clockTime in listOf("09:20", "17:30")) {
