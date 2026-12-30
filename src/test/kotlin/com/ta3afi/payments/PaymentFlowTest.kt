@@ -176,6 +176,55 @@ class PaymentFlowTest : IntegrationTestBase() {
     }
 
     @Test
+    fun `a late cancellation by staff also tells the manager and keeps the deposit refundable`() {
+        val c = Clinic(fx)
+        val a = c.appointment(price = 300, hoursFromNow = 5)
+        val paid = c.api.body(c.cash(a, 100, extra = mapOf("deposit" to true))).get("id").asString()
+        assertEquals(200, c.api.post("/api/v1/appointments/$a/cancel", null, c.managerToken).response.status)
+        assertEquals(1, c.notifications(c.manager, "LAST_MINUTE_CANCELLATION"))
+        assertEquals(201, c.api.post("/api/v1/payments/$paid/refund", null, c.managerToken).response.status)
+    }
+
+    @Test
+    fun `an early cancellation by staff is not a last-minute one`() {
+        val c = Clinic(fx)
+        val a = c.appointment(price = 300, hoursFromNow = 80)
+        assertEquals(200, c.api.post("/api/v1/appointments/$a/cancel", null, c.managerToken).response.status)
+        assertEquals(0, c.notifications(c.manager, "LAST_MINUTE_CANCELLATION"))
+    }
+
+    @Test
+    fun `clearing an appointment whose start has passed is not a last-minute cancellation`() {
+        val c = Clinic(fx)
+        val a = c.appointment(hoursFromNow = 6)
+        c.jdbc.update("UPDATE slots SET starts_at = now() - interval '2 hours', ends_at = now() - interval '90 minutes' WHERE id = (SELECT slot_id FROM appointments WHERE id = ?)", a)
+        assertEquals(200, c.api.post("/api/v1/appointments/$a/cancel", null, c.managerToken).response.status)
+        assertEquals(0, c.notifications(c.manager, "LAST_MINUTE_CANCELLATION"))
+    }
+
+    @Test
+    fun `cancelling an appointment waiting for reassignment is not a last-minute cancellation`() {
+        val c = Clinic(fx)
+        val a = c.appointment(hoursFromNow = 7)
+        val start = c.jdbc.queryForObject("SELECT s.starts_at FROM appointments a JOIN slots s ON s.id = a.slot_id WHERE a.id = ?", java.sql.Timestamp::class.java, a)!!
+        val day = start.toInstant().atZone(java.time.ZoneId.of("Africa/Cairo")).toLocalDate()
+        assertEquals(201, c.api.post("/api/v1/holidays", mapOf("date" to day.toString(), "name" to "Closed"), c.managerToken).response.status)
+        assertEquals("REASSIGN_NEEDED", fx.appointmentStatus(a))
+        assertEquals(200, c.api.post("/api/v1/appointments/$a/cancel", null, c.managerToken).response.status)
+        assertEquals(0, c.notifications(c.manager, "LAST_MINUTE_CANCELLATION"))
+    }
+
+    @Test
+    fun `a late cancellation by a permitted assistant tells the manager once`() {
+        val c = Clinic(fx)
+        val a = c.appointment(hoursFromNow = 8)
+        val assistant = fx.assistantFor(c.doctor, c.branch, c.manager)
+        fx.grant(assistant, "APPOINTMENT_ASSIGN", c.manager)
+        assertEquals(200, c.api.post("/api/v1/appointments/$a/cancel", null, c.token(assistant)).response.status)
+        assertEquals(1, c.notifications(c.manager, "LAST_MINUTE_CANCELLATION"))
+    }
+
+    @Test
     fun `an early cancellation makes the deposit refundable once`() {
         val c = Clinic(fx)
         val a = c.appointment(price = 300, hoursFromNow = 80)
