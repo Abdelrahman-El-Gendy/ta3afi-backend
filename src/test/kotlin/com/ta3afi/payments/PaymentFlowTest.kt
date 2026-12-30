@@ -176,6 +176,24 @@ class PaymentFlowTest : IntegrationTestBase() {
     }
 
     @Test
+    fun `a late cancellation by staff also tells the manager and keeps the deposit refundable`() {
+        val c = Clinic(fx)
+        val a = c.appointment(price = 300, hoursFromNow = 5)
+        val paid = c.api.body(c.cash(a, 100, extra = mapOf("deposit" to true))).get("id").asString()
+        assertEquals(200, c.api.post("/api/v1/appointments/$a/cancel", null, c.managerToken).response.status)
+        assertEquals(1, c.notifications(c.manager, "LAST_MINUTE_CANCELLATION"))
+        assertEquals(201, c.api.post("/api/v1/payments/$paid/refund", null, c.managerToken).response.status)
+    }
+
+    @Test
+    fun `an early cancellation by staff is not a last-minute one`() {
+        val c = Clinic(fx)
+        val a = c.appointment(price = 300, hoursFromNow = 80)
+        assertEquals(200, c.api.post("/api/v1/appointments/$a/cancel", null, c.managerToken).response.status)
+        assertEquals(0, c.notifications(c.manager, "LAST_MINUTE_CANCELLATION"))
+    }
+
+    @Test
     fun `an early cancellation makes the deposit refundable once`() {
         val c = Clinic(fx)
         val a = c.appointment(price = 300, hoursFromNow = 80)
